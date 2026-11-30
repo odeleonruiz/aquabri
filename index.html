@@ -1633,7 +1633,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       <option value="90">😴 Sin comprar hace 90+ días</option>
       <option value="nunca">🚫 Nunca han comprado</option>
     </select>
-    <button class="btn bsm" style="width:100%;margin-bottom:9px;background:#00695c;color:#fff" onclick="asignarRutasPorCercaniaMasiva()">🛣 Asignar ruta por cercanía a los que no tienen</button>
+    <button class="btn bsm" style="width:100%;margin-bottom:9px;background:#00695c;color:#fff" onclick="asignarRutasPorCercaniaMasiva()">🔄 Sincronizar rutas por cercanía</button>
     <div id="cli-tbody" style="max-height:calc(100vh - 220px);overflow-y:auto;-webkit-overflow-scrolling:touch"></div>
   </div>
 </div>
@@ -8074,23 +8074,76 @@ function renderClientesNuevosHoy(clientesFuente){
     </div>`).join('');
 }
 async function asignarRutasPorCercaniaMasiva(){
-  const sinRuta=D.clientes.filter(c=>!c.ruta&&c.lat&&c.lng);
-  if(!sinRuta.length){showNotif('No hay clientes con ubicación y sin ruta','#1565c0');return;}
-  if(!confirm(`Hay ${sinRuta.length} cliente(s) con ubicación pero sin ruta asignada.\n\n¿Asignarles la ruta del cliente con ruta más cercano a cada uno (dentro de 2 km)?`))return;
+  if(CU?.rol!=='jefe'){showNotif('Solo el jefe puede sincronizar rutas','#c62828');return;}
+  if(document.getElementById('aq-rutas-sync-dialog'))return;
   showLoad(true);
-  let asignados=0,sinCercano=0;
-  for(const c of sinRuta){
-    const cercano=clienteMasCercanoConRuta(c.lat,c.lng,c.id);
-    if(cercano){
-      const res=await sb.from('clientes').update({ruta:cercano.ruta}).eq('id',c.id);
-      if(!res.error){c.ruta=cercano.ruta;asignados++;}
-    } else {
-      sinCercano++;
+  let clientes;
+  try{
+    const res=await sb.from('clientes').select('id,nombre,ruta,lat,lng,archivado_en').is('archivado_en',null);
+    if(res.error)throw res.error;
+    clientes=res.data||[];
+  }catch(e){showNotif('No se pudieron consultar los clientes: '+(e.message||e),'#c62828');return;}
+  finally{showLoad(false);}
+  const ubicados=clientes.filter(c=>c.lat!=null&&c.lng!=null&&String(c.lat).trim()!==''&&String(c.lng).trim()!==''&&Number.isFinite(Number(c.lat))&&Number.isFinite(Number(c.lng))&&Math.abs(Number(c.lat))<=90&&Math.abs(Number(c.lng))<=180&&!(Number(c.lat)===0&&Number(c.lng)===0));
+  const nombres=new Map();
+  for(const c of ubicados){const n=normalizarRuta(c.ruta);if(n&&!nombres.has(n))nombres.set(n,c.ruta.trim());}
+  const referencias=ubicados.filter(c=>normalizarRuta(c.ruta));
+  const propuestas=[];
+  for(const c of ubicados){
+    const actual=normalizarRuta(c.ruta);
+    const vecinos=referencias.filter(x=>x.id!==c.id).map(x=>({ruta:normalizarRuta(x.ruta),d:distanciaKm(Number(c.lat),Number(c.lng),Number(x.lat),Number(x.lng))})).filter(x=>Number.isFinite(x.d)&&x.d<=2).sort((a,b)=>a.d-b.d).slice(0,7);
+    const votos=new Map();
+    for(const x of vecinos){const v=votos.get(x.ruta)||{n:0,peso:0,d:x.d};v.n++;v.peso+=1/Math.max(.15,x.d);votos.set(x.ruta,v);}
+    const ranking=[...votos.entries()].sort((a,b)=>b[1].peso-a[1].peso);
+    if(!ranking.length)continue;
+    const [mejor,m]=ranking[0], segundo=ranking[1]?.[1]?.peso||0;
+    const fuerte=m.n>=3&&m.n>=Math.ceil(vecinos.length*.60)&&m.peso>=1.5*segundo;
+    const alternativa=ranking.find(([k,v])=>k!==actual&&v.n>=2);
+    if(!actual||mejor!==actual||alternativa){
+      const sugerida=!actual?(fuerte?mejor:vecinos[0].ruta):(mejor!==actual&&fuerte?mejor:actual);
+      propuestas.push({c,actual,sugerida,ranking,segura:!actual||fuerte&&mejor!==actual});
     }
   }
-  showLoad(false);
-  await loadLight();renderClientes();
-  showNotif(`✅ ${asignados} cliente(s) con ruta asignada${sinCercano?` — ${sinCercano} quedaron sin ruta (ningún vecino con ruta a menos de 2 km)`:''}`);
+  propuestas.sort((a,b)=>Number(b.segura)-Number(a.segura)||a.c.nombre.localeCompare(b.c.nombre));
+  if(!propuestas.length){showNotif('No se detectaron cambios de ruta por cercanía','#1565c0');return;}
+  const dialog=document.createElement('dialog');dialog.id='aq-rutas-sync-dialog';
+  Object.assign(dialog.style,{width:'min(94vw,640px)',maxHeight:'85vh',border:'1px solid var(--gris,#888)',borderRadius:'16px',padding:'18px',background:'var(--card,#fff)',color:'var(--texto,#222)',boxShadow:'0 16px 60px #0005',margin:'auto'});
+  const el=(tag,txt,parent)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(parent)parent.appendChild(e);return e;};
+  el('h3','🔄 Sincronizar rutas por cercanía',dialog);
+  el('p',ubicados.length+' clientes evaluados · '+(clientes.length-ubicados.length)+' sin GPS válido. Revisa las sugerencias antes de guardar. Los casos ambiguos conservan su zona.',dialog);
+  const lista=el('div',null,dialog);Object.assign(lista.style,{maxHeight:'48vh',overflowY:'auto'});
+  for(const p of propuestas){
+    const row=el('div',null,lista);Object.assign(row.style,{padding:'10px 0',borderBottom:'1px solid #8884'});
+    el('strong',p.c.nombre,row);
+    el('div','Actual: '+(p.c.ruta?.trim()||'Sin ruta')+' · '+(p.segura?'Sugerencia geográfica':'Revisar zona'),row);
+    const sel=el('select',null,row);sel.style.width='100%';sel.style.marginTop='6px';
+    const keep=el('option','Conservar: '+(p.c.ruta?.trim()||'Sin ruta'),sel);keep.value='';
+    for(const [k,n] of [...nombres.entries()].sort((a,b)=>a[1].localeCompare(b[1]))){if(k===p.actual)continue;const opt=el('option',n,sel);opt.value=k;}
+    sel.value=p.sugerida!==p.actual?p.sugerida:'';
+    p.sel=sel;
+    const detalle=p.ranking.slice(0,3).map(([k,v])=>nombres.get(k)+': '+v.n+' vecino(s), '+Math.round(v.d*1000)+' m').join(' · ');
+    const small=el('small',detalle,row);small.style.opacity='.8';
+  }
+  const pie=el('div',null,dialog);Object.assign(pie.style,{display:'flex',gap:'8px',justifyContent:'flex-end',marginTop:'14px'});
+  const cancelar=el('button','Cancelar',pie);cancelar.className='btn bsm';cancelar.onclick=()=>dialog.close();
+  const aplicar=el('button','Aplicar cambios',pie);aplicar.className='btn bsm';Object.assign(aplicar.style,{background:'#00695c',color:'#fff'});
+  aplicar.onclick=async()=>{
+    aplicar.disabled=true;cancelar.disabled=true;
+    let ok=0,fallos=0;
+    for(const p of propuestas){
+      const nueva=nombres.get(p.sel.value);if(!nueva)continue;
+      try{
+        let q=sb.from('clientes').update({ruta:nueva}).eq('id',p.c.id).is('archivado_en',null).eq('lat',p.c.lat).eq('lng',p.c.lng);
+        q=p.c.ruta==null?q.is('ruta',null):q.eq('ruta',p.c.ruta);
+        const res=await q.select('id');if(res.error||res.data?.length!==1)fallos++;else ok++;
+      }catch(e){fallos++;}
+    }
+    dialog.close();
+    try{await loadLight();renderClientes();}catch(e){console.error(e);}
+    showNotif(ok+' rutas actualizadas'+(fallos?' · '+fallos+' no aplicadas; vuelve a sincronizar':''),fallos?'#e65100':'#00695c');
+  };
+  dialog.addEventListener('cancel',e=>{if(aplicar.disabled)e.preventDefault();});
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.appendChild(dialog);dialog.showModal();
 }
 async function saveCli(){
   const nom=document.getElementById('cn').value.trim();if(!nom){showNotif('Nombre requerido','#c62828');return;}

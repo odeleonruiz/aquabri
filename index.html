@@ -12121,17 +12121,24 @@ async function saveProd(){
   const bonifProdVal=document.getElementById('pbp-sel').value;
   const obj={nombre:nom,cat:document.getElementById('pcat').value,precio:parseFloat(document.getElementById('pp').value)||0,costo:parseFloat(document.getElementById('pco').value)||0,stock:parseInt(document.getElementById('pst').value)||0,minstock:parseInt(document.getElementById('pmin').value)||10,retornable:document.getElementById('pret').value,oferta_precio:parseFloat(document.getElementById('pop').value)||0,oferta_desc:document.getElementById('pod').value,bonif_desc:document.getElementById('pbd').value,bonif_prod:bonifProdVal||null,bonif_cant:parseInt(document.getElementById('pbc').value)||0,uds_paquete:parseInt(document.getElementById('puds')?.value)||1};
   const id=document.getElementById('pid').value;let pid=id?parseInt(id):null;
+  const confirmar=(r,etapa)=>{if(r.error)throw new Error(etapa+': '+r.error.message);return r.data;};
   if(id){
     // Registrar historial de precio si cambió
     const prodAnterior=D.prods.find(p=>p.id===parseInt(id));
+    // No sobrescribir existencias si el usuario no las editó.
+    if(prodAnterior&&Number(prodAnterior.stock)===obj.stock)delete obj.stock;
+    confirmar(await sb.from('productos').update(obj).eq('id',parseInt(id)).select('id').single(),'Guardar producto');
     if(prodAnterior&&parseFloat(prodAnterior.precio||0)!==parseFloat(obj.precio||0)){
-      await sb.from('precio_historial').insert({producto_id:parseInt(id),precio_anterior:parseFloat(prodAnterior.precio||0),precio_nuevo:parseFloat(obj.precio||0),fecha:hoy(),usuario:CU?.nombre||'Jefe'});
+      confirmar(await sb.from('precio_historial').insert({producto_id:parseInt(id),precio_anterior:parseFloat(prodAnterior.precio||0),precio_nuevo:parseFloat(obj.precio||0),fecha:hoy(),usuario:CU?.nombre||'Jefe'}),'Historial de precio');
     }
-    await sb.from('productos').update(obj).eq('id',parseInt(id));
-  }else{const{data:np}=await sb.from('productos').insert(obj).select().single();pid=np.id;}
-  await aqGuardarFotoProducto(pid);
-  await sb.from('producto_insumos').delete().eq('producto_id',pid);
-  for(const l of prodLigados)await sb.from('producto_insumos').insert({producto_id:pid,insumo_id:l.insumo_id,cant:l.cant});
+  }else{const np=confirmar(await sb.from('productos').insert(obj).select('id').single(),'Crear producto');pid=np.id;}
+  if(await aqGuardarFotoProducto(pid)===false)throw new Error('El producto se guardó, pero no se pudo actualizar la imagen.');
+  const actuales=confirmar(await sb.from('producto_insumos').select('insumo_id,cant').eq('producto_id',pid),'Consultar insumos');
+  const firma=xs=>JSON.stringify(xs.map(l=>[Number(l.insumo_id),Number(l.cant)]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]));
+  if(firma(actuales||[])!==firma(prodLigados)){
+    confirmar(await sb.from('producto_insumos').delete().eq('producto_id',pid),'Actualizar insumos');
+    if(prodLigados.length)confirmar(await sb.from('producto_insumos').insert(prodLigados.map(l=>({producto_id:pid,insumo_id:l.insumo_id,cant:l.cant}))),'Guardar insumos');
+  }
   await loadAll();clearProdForm();renderProds();fillVSelects();fillPbpSel();showNotif('Producto guardado ✅');
 }
 
@@ -22932,17 +22939,17 @@ function ensure(){
 window.editProd=function(id){
  if(saving)return;
  if(!D.prods.some(p=>p.id===id))return;
- origin=document.activeElement;ensure();if(!dialog)return originalEdit(id);
+ origin=document.activeElement;ensure();if(!dialog)return originalEdit(id);dialog.querySelector('.aq-prod-save-error')?.remove();
  originalEdit(id);dialog.querySelector('.aq-prod-edit-body').append(card);
  if(!dialog.open)dialog.showModal();document.getElementById('pn')?.focus({preventScroll:true});
 };
 window.saveProd=async function(...args){
- if(!dialog?.open)return originalSave.apply(this,args);
+ if(!dialog?.open){try{return await originalSave.apply(this,args);}catch(e){showNotif(e.message||'No se pudo guardar el producto.','#c62828');return;}}
  if(saving)return;
  if(!document.getElementById('pn')?.value.trim())return originalSave.apply(this,args);
  saving=true;const buttons=Array.from(dialog.querySelectorAll('button'));const states=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
  try{await originalSave.apply(this,args);if(!document.getElementById('pid')?.value){saving=false;close(false);}}
- catch(e){console.error('Editar producto:',e);showNotif('No se pudo guardar el producto. Revisa los datos e inténtalo nuevamente.','#c62828');}
+ catch(e){console.error('Editar producto:',e);showNotif(e.message||'No se pudo guardar el producto.','#c62828');let aviso=dialog.querySelector('.aq-prod-save-error');if(!aviso){aviso=document.createElement('div');aviso.className='aq-prod-save-error';aviso.setAttribute('role','alert');aviso.style.cssText='padding:10px;color:var(--rojo,#c62828);font-weight:600';dialog.querySelector('.aq-prod-edit-head').after(aviso);}aviso.textContent=e.message||'No se pudo guardar el producto.';}
  finally{saving=false;buttons.forEach((b,i)=>b.disabled=states[i]);}
 };
 window.clearProdForm=function(...args){const result=originalClear.apply(this,args);if(dialog?.open&&!saving)close(false);return result;};

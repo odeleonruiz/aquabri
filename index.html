@@ -12116,7 +12116,7 @@ function addLigado(){const iid=parseInt(document.getElementById('p-lig-sel').val
 function removeLigado(iid){prodLigados=prodLigados.filter(l=>l.insumo_id!==iid);renderPLigados();calcCostoProd();}
 function renderPLigados(){const el=document.getElementById('p-lig-list');if(!el)return;el.innerHTML=prodLigados.length?prodLigados.map(l=>`<span style="display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid var(--azulm);border-radius:11px;padding:2px 7px;margin:2px;font-size:10px">${l.nombre} ×${l.cant}<button onclick="removeLigado(${l.insumo_id})" style="background:none;border:none;cursor:pointer;color:var(--rojo);font-size:12px;padding:0">×</button></span>`).join(''):'<span class="tmuted">Ninguno</span>';}
 
-async function saveProd(){
+async function aqSaveProductCore(){
   const nom=document.getElementById('pn').value.trim();if(!nom){showNotif('Nombre requerido','#c62828');return;}
   const bonifProdVal=document.getElementById('pbp-sel').value;
   const obj={nombre:nom,cat:document.getElementById('pcat').value,precio:parseFloat(document.getElementById('pp').value)||0,costo:parseFloat(document.getElementById('pco').value)||0,stock:parseInt(document.getElementById('pst').value)||0,minstock:parseInt(document.getElementById('pmin').value)||10,retornable:document.getElementById('pret').value,oferta_precio:parseFloat(document.getElementById('pop').value)||0,oferta_desc:document.getElementById('pod').value,bonif_desc:document.getElementById('pbd').value,bonif_prod:bonifProdVal||null,bonif_cant:parseInt(document.getElementById('pbc').value)||0,uds_paquete:parseInt(document.getElementById('puds')?.value)||1};
@@ -12139,7 +12139,7 @@ async function saveProd(){
     confirmar(await sb.from('producto_insumos').delete().eq('producto_id',pid),'Actualizar insumos');
     if(prodLigados.length)confirmar(await sb.from('producto_insumos').insert(prodLigados.map(l=>({producto_id:pid,insumo_id:l.insumo_id,cant:l.cant}))),'Guardar insumos');
   }
-  await loadAll();clearProdForm();renderProds();fillVSelects();fillPbpSel();showNotif('Producto guardado ✅');
+  await loadAll();aqClearProductCore();renderProds();fillVSelects();fillPbpSel();showNotif('Producto guardado ✅');
 }
 
 function renderProds(){
@@ -12191,7 +12191,7 @@ function renderProds(){
     </div>`;
   }).join('');
 }
-function editProd(id){
+function aqEditProductCore(id){
   const p=D.prods.find(x=>x.id===id);if(!p)return;
   document.getElementById('pid').value=p.id;document.getElementById('pn').value=p.nombre;fillCatSel();document.getElementById('pcat').value=p.cat;document.getElementById('pp').value=p.precio;document.getElementById('pco').value=p.costo;document.getElementById('pst').value=p.stock;if(document.getElementById('puds'))document.getElementById('puds').value=p.uds_paquete||1;document.getElementById('pmin').value=p.minstock||10;document.getElementById('pret').value=p.retornable;document.getElementById('pop').value=p.oferta_precio||0;document.getElementById('pod').value=p.oferta_desc||'';document.getElementById('pbd').value=p.bonif_desc||'';fillPbpSel();document.getElementById('pbp-sel').value=p.bonif_prod||'';document.getElementById('pbc').value=p.bonif_cant||0;
   prodLigados=(p.ligados||[]).map(l=>{const i=D.insumos.find(x=>x.id===l.insumo_id);return{insumo_id:l.insumo_id,cant:l.cant,nombre:i?.nombre||'?',costo:i?.costo||0};});
@@ -12199,7 +12199,7 @@ function editProd(id){
   renderPLigados();calcCostoProd();document.getElementById('pft').textContent='Editar Producto';
 }
 async function delProd(id){if(!confirm('¿Eliminar?'))return;await sb.from('productos').delete().eq('id',id);await loadAll();renderProds();showNotif('Eliminado','#c62828');}
-function clearProdForm(){aqLimpiarFotoProducto();['pid','pn','pp','pco','pst','pmin','pop','pod','pbd','pbc'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});document.getElementById('pret').value='no';prodLigados=[];renderPLigados();document.getElementById('prod-costo-calc').style.display='none';document.getElementById('pft').textContent='Nuevo Producto';fillPbpSel();}
+function aqClearProductCore(){aqLimpiarFotoProducto();['pid','pn','pp','pco','pst','pmin','pop','pod','pbd','pbc'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});document.getElementById('pret').value='no';prodLigados=[];renderPLigados();document.getElementById('prod-costo-calc').style.display='none';document.getElementById('pft').textContent='Nuevo Producto';fillPbpSel();}
 
 function renderIns(){
   const buscar=(document.getElementById('ins-buscar')?.value||'').toLowerCase().trim();
@@ -22918,7 +22918,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 (function(){
 'use strict';
 let dialog,home,card,origin,next,saving=false;
-const originalEdit=window.editProd, originalSave=window.saveProd, originalClear=window.clearProd;
+const originalEdit=aqEditProductCore, originalSave=aqSaveProductCore, originalClear=aqClearProductCore;
 function restore(){
  if(!card||!home)return;
  home.insertBefore(card,next&&next.parentNode===home?next:null);

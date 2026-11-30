@@ -8075,11 +8075,13 @@ function renderClientesNuevosHoy(clientesFuente){
 }
 async function asignarRutasPorCercaniaMasiva(){
   if(CU?.rol!=='jefe'){showNotif('Solo el jefe puede sincronizar rutas','#c62828');return;}
-  if(document.getElementById('aq-rutas-sync-dialog'))return;
+  if(window._aqRutaSyncBusy)return;
+  window._aqRutaSyncBusy=true;
+  try {
   showLoad(true);
   let clientes;
   try{
-    const res=await sb.from('clientes').select('id,nombre,ruta,lat,lng,archivado_en,ruta_gps_confirmada').is('archivado_en',null);
+    const res=await sb.from('clientes').select('id,nombre,ruta,lat,lng,archivado_en,ruta_gps_confirmada,ruta_gps_analizada').is('archivado_en',null);
     if(res.error)throw res.error;
     clientes=res.data||[];
   }catch(e){showNotif('No se pudieron consultar los clientes: '+(e.message||e),'#c62828');return;}
@@ -8090,12 +8092,15 @@ async function asignarRutasPorCercaniaMasiva(){
   const referencias=ubicados.filter(c=>normalizarRuta(c.ruta));
   const confirmada=c=>{const a=c.ruta_gps_confirmada;return !!a&&!!normalizarRuta(c.ruta)&&normalizarRuta(a.ruta)===normalizarRuta(c.ruta)&&Number(a.lat)===Number(c.lat)&&Number(a.lng)===Number(c.lng);};
   const propuestas=[];
-  let protegidos=0;
-  for(const c of ubicados){
+  const mismaBase=c=>{const a=c.ruta_gps_analizada;return !!a&&a.lat!=null&&a.lng!=null&&Number(a.lat)===Number(c.lat)&&Number(a.lng)===Number(c.lng);};
+  const candidatos=ubicados.filter(c=>!confirmada(c)&&(!normalizarRuta(c.ruta)||!mismaBase(c)));
+  const idsPendientes=new Set(candidatos.map(c=>c.id));
+  const refsEstables=referencias.filter(c=>!idsPendientes.has(c.id));
+  let protegidos=ubicados.length-candidatos.length;
+  for(const c of candidatos){
     const actual=normalizarRuta(c.ruta);
-    if(confirmada(c)){protegidos++;continue;}
-    const cercanos=referencias.filter(x=>x.id!==c.id).map(x=>({ruta:normalizarRuta(x.ruta),confirmada:confirmada(x),d:distanciaKm(Number(c.lat),Number(c.lng),Number(x.lat),Number(x.lng))})).filter(x=>Number.isFinite(x.d)&&x.d<=2).sort((a,b)=>a.d-b.d);
-    if(!cercanos.length)continue;
+    const cercanos=refsEstables.filter(x=>x.id!==c.id).map(x=>({ruta:normalizarRuta(x.ruta),confirmada:confirmada(x),d:distanciaKm(Number(c.lat),Number(c.lng),Number(x.lat),Number(x.lng))})).filter(x=>Number.isFinite(x.d)&&x.d<=2).sort((a,b)=>a.d-b.d);
+    if(!cercanos.length){propuestas.push({c,actual,sugerida:actual,segura:false,dudosa:true});continue;}
     const radio=Math.min(.5,Math.max(.12,cercanos[0].d*2.5));
     const vecinos=cercanos.filter(x=>x.d<=radio).slice(0,5);
     const muestra=vecinos.length?vecinos:cercanos.slice(0,1);
@@ -8106,60 +8111,32 @@ async function asignarRutasPorCercaniaMasiva(){
     const fuerte=vecinos.length>=3&&m.n>=3&&m.n>=Math.ceil(vecinos.length*.7)&&m.peso>=1.8*segundo;
     const conflicto=cercanos.some(x=>x.confirmada&&x.ruta!==mejor&&x.d<=Math.max(.12,Math.min(.3,m.d*2)));
     const segura=fuerte&&!conflicto;
-    const alternativa=ranking.find(([k,v])=>k!==actual&&v.n>=1);
-    if(!actual||mejor!==actual||alternativa){
-      const sugerida=!actual?(segura?mejor:(!conflicto&&cercanos[0].d<=.5?cercanos[0].ruta:actual)):(mejor!==actual&&segura?mejor:actual);
-      propuestas.push({c,actual,sugerida,ranking,segura:sugerida!==actual});
-    }
+    const sugerida=segura?mejor:actual;
+    propuestas.push({c,actual,sugerida,segura:sugerida!==actual,dudosa:!segura});
   }
-  propuestas.sort((a,b)=>Number(b.segura)-Number(a.segura)||a.c.nombre.localeCompare(b.c.nombre));
-  if(!propuestas.length){showNotif('No se detectaron cambios de ruta por cercanía','#1565c0');return;}
-  const dialog=document.createElement('dialog');dialog.id='aq-rutas-sync-dialog';
-  Object.assign(dialog.style,{width:'min(94vw,640px)',maxHeight:'85vh',border:'1px solid var(--gris,#888)',borderRadius:'16px',padding:'18px',background:'var(--card,#fff)',color:'var(--texto,#222)',boxShadow:'0 16px 60px #0005',margin:'auto'});
-  const el=(tag,txt,parent)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(parent)parent.appendChild(e);return e;};
-  el('h3','🔄 Sincronizar rutas por cercanía',dialog);
-  el('p',ubicados.length+' clientes evaluados · '+propuestas.filter(p=>p.segura).length+' cambios automáticos · '+protegidos+' ubicaciones confirmadas protegidas. No necesitas elegir cada cliente: sincroniza todos los cambios seguros juntos. Los casos dudosos conservan su zona.',dialog);
-  const lista=el('div',null,dialog);Object.assign(lista.style,{maxHeight:'48vh',overflowY:'auto'});
-  for(const p of propuestas){
-    const row=el('div',null,lista);Object.assign(row.style,{padding:'10px 0',borderBottom:'1px solid #8884'});
-    el('strong',p.c.nombre,row);
-    el('div','Actual: '+(p.c.ruta?.trim()||'Sin ruta')+' · '+(p.segura?'Sugerencia geográfica':'Revisar zona'),row);
-    const sel=el('select',null,row);sel.style.width='100%';sel.style.marginTop='6px';
-    const keep=el('option','Conservar: '+(p.c.ruta?.trim()||'Sin ruta'),sel);keep.value='';
-    for(const [k,n] of [...nombres.entries()].sort((a,b)=>a[1].localeCompare(b[1]))){if(k===p.actual)continue;const opt=el('option',n,sel);opt.value=k;}
-    sel.value=p.sugerida!==p.actual?p.sugerida:'';
-    p.sel=sel;
-    const label=el('label',null,row);Object.assign(label.style,{display:'flex',alignItems:'center',gap:'7px',marginTop:'7px',fontSize:'12px'});
-    const check=el('input',null,label);check.type='checkbox';check.style.width='auto';el('span','Confirmar esta zona como referencia GPS',label);p.check=check;
-    sel.addEventListener('change',()=>{check.checked=true;});
-    const detalle=p.ranking.slice(0,3).map(([k,v])=>nombres.get(k)+': '+v.n+' vecino(s), '+Math.round(v.d*1000)+' m').join(' · ');
-    const small=el('small',detalle,row);small.style.opacity='.8';
-  }
-  const pie=el('div',null,dialog);Object.assign(pie.style,{display:'flex',gap:'8px',justifyContent:'flex-end',marginTop:'14px'});
-  const cancelar=el('button','Cancelar',pie);cancelar.className='btn bsm';cancelar.onclick=()=>dialog.close();
-  const aplicar=el('button','Sincronizar automáticamente',pie);aplicar.className='btn bsm';Object.assign(aplicar.style,{background:'#00695c',color:'#fff'});
-  aplicar.onclick=async()=>{
-    aplicar.disabled=true;cancelar.disabled=true;
-    let ok=0,confirmaciones=0,fallos=0;
+  let cambios=0, sinCambio=0, dudosos=0, fallos=0;
+  showLoad(true);
+  try {
     for(const p of propuestas){
-      const nueva=nombres.get(p.sel.value);
-      const destino=nueva||p.c.ruta?.trim();
-      if(!destino||(!nueva&&!p.check.checked))continue;
-      const cambios={};
-      if(nueva)cambios.ruta=nueva;
-      if(p.check.checked)cambios.ruta_gps_confirmada={ruta:destino,lat:Number(p.c.lat),lng:Number(p.c.lng)};
+      if(p.dudosa){dudosos++;continue;}
+      const destino=p.segura?nombres.get(p.sugerida):p.c.ruta;
+      if(!destino){dudosos++;continue;}
+      const update={ruta_gps_analizada:{lat:Number(p.c.lat),lng:Number(p.c.lng),ruta:destino}};
+      if(p.segura)update.ruta=destino;
       try{
-        let q=sb.from('clientes').update(cambios).eq('id',p.c.id).is('archivado_en',null).eq('lat',p.c.lat).eq('lng',p.c.lng);
+        let q=sb.from('clientes').update(update).eq('id',p.c.id).is('archivado_en',null).eq('lat',p.c.lat).eq('lng',p.c.lng);
         q=p.c.ruta==null?q.is('ruta',null):q.eq('ruta',p.c.ruta);
-        const res=await q.select('id');if(res.error||res.data?.length!==1)fallos++;else{if(nueva)ok++;if(p.check.checked)confirmaciones++;}
+        q=p.c.ruta_gps_analizada==null?q.is('ruta_gps_analizada',null):q.eq('ruta_gps_analizada',JSON.stringify(p.c.ruta_gps_analizada));
+        const res=await q.select('id');
+        if(res.error||res.data?.length!==1){fallos++;continue;}
+        if(p.segura)cambios++;else sinCambio++;
       }catch(e){fallos++;}
     }
-    dialog.close();
-    try{await loadLight();renderClientes();}catch(e){console.error(e);}
-    showNotif(ok+' rutas actualizadas · '+confirmaciones+' referencias confirmadas'+(fallos?' · '+fallos+' no aplicadas; vuelve a sincronizar':''),fallos?'#e65100':'#00695c');
-  };
-  dialog.addEventListener('cancel',e=>{if(aplicar.disabled)e.preventDefault();});
-  dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.appendChild(dialog);dialog.showModal();
+    if(cambios){await loadLight();renderClientes();}
+  }finally{showLoad(false);}
+  showNotif(candidatos.length+' evaluados · '+cambios+' rutas actualizadas · '+sinCambio+' sin cambio · '+dudosos+' dudosos · '+protegidos+' sin reevaluar'+(fallos?' · '+fallos+' no guardados':''),fallos?'#e65100':'#00695c');
+  }catch(e){showNotif('Error al sincronizar: '+(e.message||e),'#c62828');}
+  finally{window._aqRutaSyncBusy=false;showLoad(false);}
 }
 async function saveCli(){
   const nom=document.getElementById('cn').value.trim();if(!nom){showNotif('Nombre requerido','#c62828');return;}

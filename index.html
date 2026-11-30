@@ -22907,5 +22907,46 @@ document.addEventListener('DOMContentLoaded',()=>{
 </dialog>
 <script src="./js/aq-asistencia.js?v=20261128-1"></script>
 <script src="./js/aq-proveedores.js?v=20261130-1"></script>
+<script>
+(function(){
+'use strict';
+let dialog,home,card,origin,next,saving=false;
+const originalEdit=window.editProd, originalSave=window.saveProd, originalClear=window.clearProd;
+function restore(){
+ if(!card||!home)return;
+ home.insertBefore(card,next&&next.parentNode===home?next:null);
+ if(origin?.isConnected)origin.focus({preventScroll:true});
+}
+function close(reset){if(saving)return;if(reset)originalClear();if(dialog?.open)dialog.close();restore();}
+function ensure(){
+ if(dialog)return;
+ card=document.getElementById('pft')?.closest('.card');if(!card)return;
+ home=card.parentNode;next=card.nextSibling;
+ dialog=document.createElement('dialog');dialog.id='aq-prod-edit-dialog';dialog.setAttribute('aria-labelledby','pft');
+ dialog.innerHTML='<div class="aq-prod-edit-head"><strong>Editar producto</strong><button type="button" aria-label="Cerrar edición" class="btn bsm">✕</button></div><div class="aq-prod-edit-body"></div>';
+ dialog.querySelector('button').onclick=()=>close(true);
+ dialog.addEventListener('cancel',e=>{e.preventDefault();close(true);});
+ dialog.addEventListener('close',restore);
+ const style=document.createElement('style');style.textContent='#aq-prod-edit-dialog{width:min(780px,calc(100vw - 24px));max-width:none;max-height:min(90vh,900px);padding:0;border:1px solid var(--borde);border-radius:16px;background:var(--fondo,#fff);color:var(--texto,#172b3a);box-shadow:0 20px 70px #0006;overflow:hidden}#aq-prod-edit-dialog::backdrop{background:#10243b99;backdrop-filter:blur(3px)}.aq-prod-edit-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--borde);background:var(--azulc,#e9f4ff);color:var(--texto,#172b3a)}.aq-prod-edit-body{max-height:calc(min(90vh,900px) - 60px);overflow:auto;overscroll-behavior:contain;padding:12px}.aq-prod-edit-body>.card{margin:0;border:0;box-shadow:none}.aq-prod-edit-body .fe{position:sticky;bottom:0;background:var(--fondo,#fff);padding:12px 0;z-index:2;border-top:1px solid var(--borde)}@media(max-width:600px){.aq-prod-edit-body{padding:6px}.aq-prod-edit-body .gf{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.aq-prod-edit-head{padding:10px 14px}}';document.head.append(style);document.body.append(dialog);
+}
+window.editProd=function(id){
+ if(saving)return;
+ if(!D.prods.some(p=>p.id===id))return;
+ origin=document.activeElement;ensure();if(!dialog)return originalEdit(id);
+ originalEdit(id);dialog.querySelector('.aq-prod-edit-body').append(card);
+ if(!dialog.open)dialog.showModal();document.getElementById('pn')?.focus({preventScroll:true});
+};
+window.saveProd=async function(...args){
+ if(!dialog?.open)return originalSave.apply(this,args);
+ if(saving)return;
+ if(!document.getElementById('pn')?.value.trim())return originalSave.apply(this,args);
+ saving=true;const buttons=Array.from(dialog.querySelectorAll('button'));const states=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
+ try{await originalSave.apply(this,args);if(!document.getElementById('pid')?.value){saving=false;close(false);}}
+ catch(e){console.error('Editar producto:',e);showNotif('No se pudo guardar el producto. Revisa los datos e inténtalo nuevamente.','#c62828');}
+ finally{saving=false;buttons.forEach((b,i)=>b.disabled=states[i]);}
+};
+window.clearProdForm=function(...args){const result=originalClear.apply(this,args);if(dialog?.open&&!saving)close(false);return result;};
+})();
+</script>
 </body>
 </html>

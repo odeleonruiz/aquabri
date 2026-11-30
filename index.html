@@ -793,6 +793,12 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
 }
 /* Modo oscuro conserva sus estilos originales. */
 </style>
+<style>
+.aq-btn-optimizar-orden{display:inline-flex;align-items:center;justify-content:center;min-height:48px;min-width:168px;padding:12px 20px;margin:4px 0;border:1px solid rgba(255,255,255,.55);border-radius:12px;background:#f59e0b;color:#172b3a;font-size:15px;font-weight:800;line-height:1.2;cursor:pointer;touch-action:manipulation;box-sizing:border-box}
+.aq-btn-optimizar-orden:active{background:#d97706;color:#fff}
+.aq-btn-optimizar-orden:focus-visible{outline:3px solid #fff;outline-offset:2px}
+@media(max-width:768px){.aq-btn-optimizar-orden{width:100%;min-height:54px;font-size:16px;margin:6px 0;}}
+</style>
 </head>
 <body>
 
@@ -1783,7 +1789,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     </div>
     <!-- Optimizar -->
     <div style="padding:6px 14px 8px;border-top:1px solid rgba(255,255,255,.1);text-align:right">
-      <button onclick="optimizarRuta()" style="background:none;color:rgba(255,255,255,.7);border:none;font-size:11px;cursor:pointer">⚡ Optimizar orden</button>
+      <button type="button" class="aq-btn-optimizar-orden" onclick="optimizarRuta()">⚡ Optimizar orden</button>
     </div>
   </div>
 

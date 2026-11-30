@@ -1,0 +1,59 @@
+(function(){
+'use strict';
+const ids=['fp','dp-prov','gprov']; let rows=[], loading=null, dialog, list, status;
+const el=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
+const norm=s=>String(s||'').trim().toLocaleLowerCase('es');
+function paint(){
+  for(const id of ids){const input=document.getElementById(id), select=document.getElementById('aq-prov-select-'+id);if(!input||!select)continue;
+    const value=input.value;select.replaceChildren(new Option('— Seleccionar proveedor —',''));
+    rows.filter(r=>r.activo).forEach(r=>select.add(new Option(r.nombre,r.nombre)));
+    if(value&&!Array.from(select.options).some(o=>o.value===value))select.add(new Option(value,value));
+    select.value=value;
+    const b=document.getElementById('aq-prov-admin-'+id);if(b)b.hidden=CU?.rol!=='jefe';
+  }
+}
+async function refresh(){
+ if(!CU)return;if(loading)return loading;
+ loading=(async()=>{try{const {data,error}=await sb.from('aq_catalogo_proveedores').select('id,nombre,nit,telefono,direccion,productos,activo').order('nombre');if(error)throw error;rows=data||[];paint();if(dialog?.open)render();}catch(e){console.warn('Catálogo proveedores:',e.message);if(status)status.textContent='No se pudo cargar el catálogo.';}finally{loading=null;}})();return loading;
+}
+function render(){
+ list.replaceChildren();for(const r of rows){const b=el('button',r.nombre+(r.activo?'':' (inactivo)'));b.type='button';b.className='btn';b.style.cssText='width:100%;text-align:left;margin:3px 0';b.onclick=()=>edit(r);list.append(b);}
+}
+function edit(r={}){
+ dialog.querySelector('[name=id]').value=r.id||'';
+ for(const k of ['nombre','nit','telefono','direccion','productos'])dialog.querySelector('[name='+k+']').value=r[k]||'';
+ dialog.querySelector('[name=activo]').checked=r.activo!==false;
+}
+function open(id){
+ if(CU?.rol!=='jefe')return;
+ if(!dialog){
+ dialog=el('dialog');dialog.style.cssText='width:min(94vw,620px);max-height:85vh;overflow:auto;border:1px solid var(--borde);border-radius:14px;background:var(--fondo);color:var(--texto);padding:18px;box-shadow:0 12px 50px #0005';
+ const heading=el('h3','Catálogo de proveedores');dialog.append(heading);
+ list=el('div');list.style.cssText='max-height:170px;overflow:auto;margin:12px 0';dialog.append(list);
+ const f=el('form');const hidden=el('input');hidden.type='hidden';hidden.name='id';f.append(hidden);
+ for(const [k,label] of [['nombre','Nombre comercial *'],['nit','NIT'],['telefono','Teléfono'],['direccion','Dirección'],['productos','Productos que suministra']]){const w=el('label',label);w.style.cssText='display:block;margin:8px 0';const i=el('input');i.name=k;i.maxLength=k==='nombre'?160:500;i.required=k==='nombre';i.style.cssText='width:100%;display:block';w.append(i);f.append(w);}
+ const w=el('label',' Activo');const ck=el('input');ck.type='checkbox';ck.name='activo';w.prepend(ck);f.append(w);
+ status=el('p');status.setAttribute('role','status');f.append(status);
+ const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:12px';
+ const save=el('button','Guardar proveedor');save.type='submit';save.className='btn bp';actions.append(save);
+ const fresh=el('button','Nuevo');fresh.type='button';fresh.className='btn';fresh.onclick=()=>{edit();status.textContent='';};actions.append(fresh);
+ const close=el('button','Cerrar');close.type='button';close.className='btn';close.onclick=()=>dialog.close();actions.append(close);f.append(actions);
+ f.onsubmit=async ev=>{ev.preventDefault();if(CU?.rol!=='jefe')return;const d=new FormData(f), key=d.get('id'), payload={activo:ck.checked};for(const k of ['nombre','nit','telefono','direccion','productos'])payload[k]=String(d.get(k)||'').trim()||null;
+ if(!payload.nombre||payload.nombre.length<2){status.textContent='Escribe un nombre válido.';return;}
+ if(rows.some(r=>String(r.id)!==String(key)&&norm(r.nombre)===norm(payload.nombre))){status.textContent='Ya existe un proveedor con ese nombre.';return;}
+ save.disabled=true;try{const q=key?sb.from('aq_catalogo_proveedores').update(payload).eq('id',key):sb.from('aq_catalogo_proveedores').insert(payload);const {data,error}=await q.select('id').single();if(error||!data)throw error||new Error('Sin confirmación');await refresh();const target=document.getElementById(dialog.dataset.target);if(target&&payload.activo)target.value=payload.nombre;paint();status.textContent='Proveedor guardado.';edit(rows.find(r=>r.id===data.id)||payload);}catch(e){status.textContent='No se pudo guardar: '+(e.message||'Error');}finally{save.disabled=false;}};
+ dialog.append(f);document.body.append(dialog);
+ }
+ dialog.dataset.target=id;status.textContent='';edit();render();dialog.showModal();refresh();
+}
+function init(){for(const id of ids){const input=document.getElementById(id);if(!input||document.getElementById('aq-prov-select-'+id))continue;
+ const wrapper=el('div');wrapper.style.cssText='display:flex;gap:6px;align-items:center;margin-bottom:4px';
+ const select=el('select');select.id='aq-prov-select-'+id;select.style.cssText='flex:1;min-width:0;width:100%';select.setAttribute('aria-label','Seleccionar proveedor registrado');select.add(new Option('— Seleccionar proveedor —',''));select.onchange=()=>{input.value=select.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+ select.addEventListener('focus',refresh);wrapper.append(select);
+ const b=el('button','+ Proveedor');b.type='button';b.id='aq-prov-admin-'+id;b.className='btn bsm';b.hidden=true;b.onclick=()=>open(id);wrapper.append(b);input.before(wrapper);
+ input.placeholder='Nombre del proveedor (o seleccionar arriba)';input.addEventListener('input',()=>{if(Array.from(select.options).some(o=>o.value===input.value))select.value=input.value;else select.value='';});input.addEventListener('focus',refresh);
+ }
+ paint();}
+ let lastUser=null;function tick(){init();const uid=CU?.id||null;if(uid!==lastUser){lastUser=uid;rows=[];paint();if(uid)refresh();}}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',tick);else tick();setInterval(tick,2500);
+})();

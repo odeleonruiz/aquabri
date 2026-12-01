@@ -24,6 +24,8 @@
   let guardando = false;
   let obligatorio = false;
   let ultimoIntento = 0;
+  let usuarioEstado = null;
+  const fechaGT = () => new Intl.DateTimeFormat('en-CA', {timeZone:'America/Guatemala', year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
   const esJefe = () => CU?.rol === 'jefe';
 
@@ -33,7 +35,7 @@
 
   function renderizar() {
     const jefe = esJefe();
-    const vigenteHoy = estado?.hoy === hoy();
+    const vigenteHoy = estado?.hoy === fechaGT();
     const registrada = vigenteHoy ? estado?.marca : null;
     obligatorio = !jefe && Boolean(estado?.vigente && !registrada);
     boton.hidden = !jefe && Boolean(estado && !estado.vigente);
@@ -92,13 +94,17 @@
 
   async function actualizar({inicial = false, informe = false} = {}) {
     if (!CU?.id || consultando) return;
+    const usuarioConsulta = CU.id;
+    if (usuarioEstado !== usuarioConsulta) { estado = null; obligatorio = false; usuarioEstado = usuarioConsulta; }
     consultando = true;
     fecha.disabled = true;
     ultimoIntento = Date.now();
     reintentar.hidden = true;
     try {
-      const fechaInforme = informe && esJefe() ? fecha.value || hoy() : null;
-      estado = await rpc('aq_asistencia_estado_v1', {p_fecha: fechaInforme});
+      const fechaInforme = informe && esJefe() ? fecha.value || fechaGT() : null;
+      const respuesta = await rpc('aq_asistencia_estado_v1', {p_fecha: fechaInforme});
+      if (CU?.id !== usuarioConsulta) return;
+      estado = respuesta;
       if (!fecha.value) fecha.value = estado.hoy;
       if (fechaInforme) mostrarRegistros(estado.registros);
       mensaje.textContent = '';
@@ -150,7 +156,7 @@
   }
 
   function revisarAlVolver() {
-    if (!document.hidden && CU?.id && !guardando && Date.now() - ultimoIntento > 20000) {
+    if (!document.hidden && app.classList.contains('show') && CU?.id && !guardando && !consultando && (usuarioEstado !== CU.id || estado?.hoy !== fechaGT() || Date.now() - ultimoIntento > 20000)) {
       void actualizar({informe: esJefe() && modal.open});
     }
   }
@@ -197,9 +203,11 @@
   });
   document.addEventListener('visibilitychange', revisarAlVolver);
   window.addEventListener('focus', revisarAlVolver);
-  setInterval(revisarAlVolver, 60000);
+  window.addEventListener('pageshow', revisarAlVolver);
+  setInterval(revisarAlVolver, 15000);
 
   window.aqIniciarAsistencia = () => {
+    if (!CU?.id || consultando) return;
     if (!esJefe()) app.inert = true;
     void actualizar({inicial: true});
   };

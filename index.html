@@ -1849,7 +1849,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   <div id="leyenda-mapa" style="display:none;background:#fff;border:1.5px solid var(--azulm);border-radius:10px;padding:10px 14px;margin-bottom:8px">
     <div style="font-size:11px;font-weight:700;color:var(--azul);margin-bottom:6px">🎨 Colores del mapa</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;font-size:11px">
-      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#2e7d32;flex-shrink:0"></span>Verde — Al día / Visitado</div>
+      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#2e7d32;flex-shrink:0"></span>Verde — Al día / Compró hoy</div>
+      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#7b1fa2;flex-shrink:0"></span>Morado — Visitado hoy sin compra</div>
       <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#ff9800;flex-shrink:0"></span>Naranja — Próximo a visitar</div>
       <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#e65100;flex-shrink:0"></span>Naranja oscuro — En fecha / 1-2 días atrasado</div>
       <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#c62828;flex-shrink:0"></span>Rojo — Muy atrasado</div>
@@ -4371,11 +4372,12 @@ async function goPage(p){
     window._mapaRefreshInterval=setInterval(async()=>{
       if(document.hidden||!document.getElementById('page-mapa')?.classList.contains('active'))return;
       const hoyStr=hoy();
-      const[{data:vis},{data:vtas},{data:prds}]=await Promise.all([
+      const[{data:vis,error:visErr},{data:vtas,error:ventaErr},{data:prds,error:parErr}]=await Promise.all([
         sb.from('visitas').select('cliente_id').eq('fecha',hoyStr),
-        sb.from('ventas').select('cliente_id').eq('fecha',hoyStr).not('cliente_id','is',null),
+        sb.from('ventas').select('cliente_id,estado').eq('fecha',hoyStr).not('cliente_id','is',null),
         sb.from('ruta_paradas').select('cliente_id,estado,rutas!inner(fecha)').eq('rutas.fecha',hoyStr).eq('estado','Visitado'),
       ]);
+      if(!visErr&&!ventaErr&&!parErr)aqGuardarAtencionMapa(vis,vtas,prds,hoyStr);
       let cambios=0;
       if(!window._visitasHoy)window._visitasHoy={};
       [...(vis||[]),...(vtas||[]),...(prds||[])].forEach(v=>{
@@ -4390,7 +4392,7 @@ async function goPage(p){
     },30000);
     setTimeout(async()=>{
       // Cargar visitas de hoy desde BD para colorear verde
-      const{data:visitasHoy}=await sb.from('visitas').select('cliente_id').eq('fecha',hoy());
+      const{data:visitasHoy,error:visitasHoyErr}=await sb.from('visitas').select('cliente_id').eq('fecha',hoy());
       if(visitasHoy?.length){
         if(!window._visitasHoy)window._visitasHoy={};
         visitasHoy.forEach(v=>{
@@ -4399,7 +4401,10 @@ async function goPage(p){
         });
       }
       // También cargar ventas de hoy
-      const{data:ventasHoy}=await sb.from('ventas').select('cliente_id').eq('fecha',hoy()).not('cliente_id','is',null);
+      const fechaAtencion=hoy();
+      const{data:ventasHoy,error:ventasHoyErr}=await sb.from('ventas').select('cliente_id,estado').eq('fecha',fechaAtencion).not('cliente_id','is',null);
+      const{data:paradasHoy,error:paradasHoyErr}=await sb.from('ruta_paradas').select('cliente_id,rutas!inner(fecha)').eq('rutas.fecha',fechaAtencion).eq('estado','Visitado');
+      if(!ventasHoyErr&&!paradasHoyErr&&!visitasHoyErr)aqGuardarAtencionMapa(visitasHoy,ventasHoy,paradasHoy,fechaAtencion);
       if(ventasHoy?.length){
         if(!window._visitasHoy)window._visitasHoy={};
         ventasHoy.forEach(v=>{
@@ -6292,6 +6297,7 @@ async function cobrar(enviarWsp=false){
     // Actualizar D.ventas en memoria para que sugerencias se refresquen sin esperar BD
     const ventaLocal={id:venta.id,cliente_id:cidInt,fecha:fechaVenta,total,estado,clientes:D.clientes.find(c=>c.id===cidInt)?{nombre:D.clientes.find(c=>c.id===cidInt).nombre}:null};
     if(!D.ventas.find(v=>v.id===venta.id))D.ventas.unshift(ventaLocal);
+    if(fechaVenta===hoy()&&estado==='Entregado'&&window._aqMapaAtencion?.fecha===fechaVenta)window._aqMapaAtencion.compras.add(cidInt);
     const cli=D.clientes.find(c=>c.id===cidInt);
     // Avanzar navegación de grupo si está activa
     if(_navGrupo&&_navGrupo.clientes[_navGrupo.idx]?.id===cidInt){irSigClienteGrupo();}
@@ -8447,8 +8453,29 @@ function frecuenciaCliente(clienteId){
   return Math.round(diffs.reduce((a,b)=>a+b,0)/diffs.length);
 }
 
+function aqEstadoCompraMapa(clienteId){
+  const fecha=hoy(), cid=Number(clienteId), snap=window._aqMapaAtencion;
+  const actual=snap?.fecha===fecha?snap:null;
+  const compra=actual?actual.compras.has(cid):(D.ventas||[]).some(v=>Number(v.cliente_id)===cid&&v.fecha===fecha&&v.estado!=='Cancelada'&&v.estado==='Entregado');
+  if(compra)return 'compra';
+  const visita=actual?actual.visitas.has(cid):((window._visitasHoy||{})[cid]===fecha||(D.visitas||[]).some(v=>Number(v.cliente_id)===cid&&v.fecha===fecha));
+  return visita?'sin_compra':null;
+}
+function aqGuardarAtencionMapa(visitas,ventas,paradas,fecha){
+  if(fecha!==hoy())return;
+  const compras=new Set((ventas||[]).filter(v=>v.cliente_id&&v.estado==='Entregado').map(v=>Number(v.cliente_id)));
+  const visitados=new Set([...(visitas||[]),...(paradas||[])].filter(v=>v.cliente_id).map(v=>Number(v.cliente_id)));
+  const anterior=window._aqMapaAtencion;
+  window._aqMapaAtencion={fecha,compras,visitas:visitados};
+  const ids=new Set([...compras,...visitados,...(anterior?.compras||[]),...(anterior?.visitas||[])]);
+  for(const cid of ids){
+    if(!anterior||anterior.fecha!==fecha||anterior.compras.has(cid)!==compras.has(cid)||anterior.visitas.has(cid)!==visitados.has(cid))actualizarColorMarker(cid);
+  }
+}
 function colorMarker(estado,exhibidor,clienteId){
-  if(estado==='visitado')return'#2e7d32';   // Verde — visitado hoy
+  const atencion=aqEstadoCompraMapa(clienteId);
+  if(atencion==='compra')return '#2e7d32';
+  if(atencion==='sin_compra')return '#7b1fa2';
   if(estado==='enRuta')return'#f9a825';     // Amarillo — en ruta activa
 
   if(clienteId){
@@ -8692,6 +8719,7 @@ function addGmMarker(c){
       const rutasOpts=['<option value="">— Sin ruta —</option>',...[...new Set(D.clientes.filter(x=>x.ruta).map(x=>x.ruta.trim()))].sort().map(r=>'<option value="'+r+'"'+(c.ruta&&normalizarRuta(c.ruta)===normalizarRuta(r)?' selected':'')+'>'+r+'</option>'),'<option value="__nueva__">✏️ Nueva...</option>'].join('');
       iw.setContent('<div class="aq-mapa-iw-content" style="min-width:180px;max-width:220px;font-family:Segoe UI,sans-serif;padding:2px 5px 2px 2px;background:#fff;color:#163047;position:relative">'
         +'<b class="aq-mapa-iw-nombre" style="font-size:13px;color:#142c48">'+c.nombre+'</b>'
+        +(aqEstadoCompraMapa(c.id)==='sin_compra'?'<div style="margin-top:5px;color:#7b1fa2;font-size:11px;font-weight:700">Visitado hoy sin compra</div>':aqEstadoCompraMapa(c.id)==='compra'?'<div style="margin-top:5px;color:#2e7d32;font-size:11px;font-weight:700">Compró hoy</div>':'')
         +sg
         +'<div style="margin-top:6px;display:grid;grid-template-columns:1fr 1fr;gap:3px">'
         +'<button onclick="agregarParada('+c.id+',\''+nom+'\''+')" style="'+bs+'background:#1565c0;color:#fff;grid-column:1/-1">+ Agregar a ruta</button>'
@@ -8929,9 +8957,10 @@ async function marcarVisitadoDirecto(cid,sinCompra=false){
   const {error:visitaError}=await sb.from('visitas').insert({cliente_id:cid,fecha:hoy(),usuario_id:CU?.id||null,notas:notasVisitaRegistro});
   if(visitaError){showNotif('No se pudo guardar la visita','#c62828');return false;}
   estadosParadas[cid]='visitado';
-  actualizarColorMarker(cid);
   if(!window._visitasHoy)window._visitasHoy={};
   window._visitasHoy[cid]=hoy();
+  if(window._aqMapaAtencion?.fecha===hoy())window._aqMapaAtencion.visitas.add(Number(cid));
+  actualizarColorMarker(cid);
   if(!window._todasVisitas)window._todasVisitas=[];
   window._todasVisitas.push({cliente_id:cid,fecha:hoy()});
 

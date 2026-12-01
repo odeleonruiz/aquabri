@@ -1850,7 +1850,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     <div style="font-size:11px;font-weight:700;color:var(--azul);margin-bottom:6px">🎨 Colores del mapa</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;font-size:11px">
       <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#2e7d32;flex-shrink:0"></span>Verde — Al día / Compró hoy</div>
-      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#7b1fa2;flex-shrink:0"></span>Morado — Visitado hoy sin compra</div>
+      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#7b1fa2;flex-shrink:0"></span>Morado — Última visita sin compra</div>
       <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#ff9800;flex-shrink:0"></span>Naranja — Próximo a visitar</div>
       <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#e65100;flex-shrink:0"></span>Naranja oscuro — En fecha / 1-2 días atrasado</div>
       <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#c62828;flex-shrink:0"></span>Rojo — Muy atrasado</div>
@@ -3983,7 +3983,7 @@ async function loadAll(){
     sb.from('liquidaciones').select('*').order('id',{ascending:false}).limit(100),
     sb.from('ruta_clientes').select('cliente_id'),
     sb.from('puntos_config').select('*').single(),
-    sb.from('visitas').select('cliente_id,fecha').gte('fecha',new Date(Date.now()-90*864e5).toISOString().slice(0,10)).order('fecha',{ascending:false}),
+    sb.from('visitas').select('cliente_id,fecha,notas,sin_compra').gte('fecha',new Date(Date.now()-90*864e5).toISOString().slice(0,10)).order('fecha',{ascending:false}),
     sb.from('comisiones').select('*,empleados!empleado_id(nombre)'),
     sb.from('insumos').select('*'),
     sb.from('pagos').select('*,empleados(nombre)').order('id',{ascending:false}).limit(200),
@@ -4414,7 +4414,7 @@ async function goPage(p){
           }
         });
       }
-      const{data:todasV}=await sb.from('visitas').select('cliente_id,fecha').order('fecha',{ascending:false});
+      const{data:todasV}=await sb.from('visitas').select('cliente_id,fecha,notas,sin_compra').order('fecha',{ascending:false});
       window._todasVisitas=todasV||[];
       renderSugerenciasVisita();
       actualizarContadorSinUbic();
@@ -8459,7 +8459,11 @@ function aqEstadoCompraMapa(clienteId){
   const compra=actual?actual.compras.has(cid):(D.ventas||[]).some(v=>Number(v.cliente_id)===cid&&v.fecha===fecha&&v.estado!=='Cancelada'&&v.estado==='Entregado');
   if(compra)return 'compra';
   const visita=actual?actual.visitas.has(cid):((window._visitasHoy||{})[cid]===fecha||(D.visitas||[]).some(v=>Number(v.cliente_id)===cid&&v.fecha===fecha));
-  return visita?'sin_compra':null;
+  if(visita)return 'sin_compra';
+  const historial=[...(D.visitas||[]),...(window._todasVisitas||[])];
+  const sinCompra=historial.filter(v=>Number(v.cliente_id)===cid&&(v.sin_compra===true||String(v.notas||'').trim().toLowerCase()==='sin compra')).reduce((f,v)=>v.fecha>f?v.fecha:f,'');
+  const ultimaCompra=(D.ventas||[]).filter(v=>Number(v.cliente_id)===cid&&v.estado==='Entregado').reduce((f,v)=>v.fecha>f?v.fecha:f,D.ultimaVentaClientes?.[cid]||'');
+  return sinCompra&&sinCompra>ultimaCompra?'sin_compra':null;
 }
 function aqGuardarAtencionMapa(visitas,ventas,paradas,fecha){
   if(fecha!==hoy())return;
@@ -8719,7 +8723,7 @@ function addGmMarker(c){
       const rutasOpts=['<option value="">— Sin ruta —</option>',...[...new Set(D.clientes.filter(x=>x.ruta).map(x=>x.ruta.trim()))].sort().map(r=>'<option value="'+r+'"'+(c.ruta&&normalizarRuta(c.ruta)===normalizarRuta(r)?' selected':'')+'>'+r+'</option>'),'<option value="__nueva__">✏️ Nueva...</option>'].join('');
       iw.setContent('<div class="aq-mapa-iw-content" style="min-width:180px;max-width:220px;font-family:Segoe UI,sans-serif;padding:2px 5px 2px 2px;background:#fff;color:#163047;position:relative">'
         +'<b class="aq-mapa-iw-nombre" style="font-size:13px;color:#142c48">'+c.nombre+'</b>'
-        +(aqEstadoCompraMapa(c.id)==='sin_compra'?'<div style="margin-top:5px;color:#7b1fa2;font-size:11px;font-weight:700">Visitado hoy sin compra</div>':aqEstadoCompraMapa(c.id)==='compra'?'<div style="margin-top:5px;color:#2e7d32;font-size:11px;font-weight:700">Compró hoy</div>':'')
+        +(aqEstadoCompraMapa(c.id)==='sin_compra'?'<div style="margin-top:5px;color:#7b1fa2;font-size:11px;font-weight:700">Última visita sin compra</div>':aqEstadoCompraMapa(c.id)==='compra'?'<div style="margin-top:5px;color:#2e7d32;font-size:11px;font-weight:700">Compró hoy</div>':'')
         +sg
         +'<div style="margin-top:6px;display:grid;grid-template-columns:1fr 1fr;gap:3px">'
         +'<button onclick="agregarParada('+c.id+',\''+nom+'\''+')" style="'+bs+'background:#1565c0;color:#fff;grid-column:1/-1">+ Agregar a ruta</button>'
@@ -8954,7 +8958,7 @@ async function aqVisitaSinCompraVenta(p){
 document.addEventListener('DOMContentLoaded',()=>{aqActualizarBotonSinCompra();setInterval(aqActualizarBotonSinCompra,350);});
 async function marcarVisitadoDirecto(cid,sinCompra=false){
   const notasVisitaRegistro=sinCompra?'Sin compra':'Marcado desde mapa';
-  const {error:visitaError}=await sb.from('visitas').insert({cliente_id:cid,fecha:hoy(),usuario_id:CU?.id||null,notas:notasVisitaRegistro});
+  const {error:visitaError}=await sb.from('visitas').insert({cliente_id:cid,fecha:hoy(),usuario_id:CU?.id||null,notas:notasVisitaRegistro,sin_compra:sinCompra});
   if(visitaError){showNotif('No se pudo guardar la visita','#c62828');return false;}
   estadosParadas[cid]='visitado';
   if(!window._visitasHoy)window._visitasHoy={};
@@ -8962,7 +8966,7 @@ async function marcarVisitadoDirecto(cid,sinCompra=false){
   if(window._aqMapaAtencion?.fecha===hoy())window._aqMapaAtencion.visitas.add(Number(cid));
   actualizarColorMarker(cid);
   if(!window._todasVisitas)window._todasVisitas=[];
-  window._todasVisitas.push({cliente_id:cid,fecha:hoy()});
+  window._todasVisitas.push({cliente_id:cid,fecha:hoy(),notas:notasVisitaRegistro,sin_compra:sinCompra});
 
 
   // buscar en TODAS las rutas de hoy, no solo la activa

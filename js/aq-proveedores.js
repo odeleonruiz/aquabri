@@ -25,7 +25,7 @@ function edit(r={}){
  dialog.querySelector('[name=activo]').checked=r.activo!==false;
 }
 function open(id){
- if(CU?.rol!=='jefe')return;
+ if(CU?.rol!=='jefe'){showNotif('Solo el usuario jefe puede registrar proveedores','#c62828');return;}
  if(!dialog){
  dialog=el('dialog');dialog.style.cssText='width:min(94vw,620px);max-height:85vh;overflow:auto;border:1px solid var(--borde);border-radius:14px;background:var(--fondo);color:var(--texto);padding:18px;box-shadow:0 12px 50px #0005';
  const heading=el('h3','Catálogo de proveedores');dialog.append(heading);
@@ -46,11 +46,12 @@ function open(id){
  }
  dialog.dataset.target=id;status.textContent='';edit();render();dialog.showModal();refresh();
 }
+window.aqAbrirCatalogoProveedores=()=>open('fp');
 function init(){for(const id of ids){const input=document.getElementById(id);if(!input||document.getElementById('aq-prov-select-'+id))continue;
  const wrapper=el('div');wrapper.style.cssText='display:flex;flex-direction:column;gap:7px;align-items:stretch;margin-bottom:4px';
  const select=el('select');select.id='aq-prov-select-'+id;select.style.cssText='min-width:0;width:100%;min-height:38px';select.setAttribute('aria-label','Seleccionar proveedor registrado');select.add(new Option('Seleccionar proveedor',''));select.onchange=()=>{input.value=select.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
  select.addEventListener('focus',refresh);wrapper.append(select);
- const b=el('button','+ Nuevo proveedor');b.type='button';b.id='aq-prov-admin-'+id;b.className='btn bp';b.style.cssText='width:100%;min-height:38px;border-radius:9px;padding:9px 12px;font-size:12px;font-weight:700;justify-content:center;white-space:normal;background:#1765b8;color:#fff;border:1px solid #1765b8;';b.title='Agregar o gestionar proveedores';b.hidden=true;b.onclick=()=>open(id);wrapper.append(b);input.before(wrapper);
+ const b=el('button','+ Nuevo proveedor');b.type='button';b.id='aq-prov-admin-'+id;b.className='btn bp';b.style.cssText='width:100%;min-height:38px;border-radius:9px;padding:9px 12px;font-size:12px;font-weight:700;justify-content:center;white-space:normal;background:#1765b8;color:#fff;border:1px solid #1765b8;';b.title='Agregar o gestionar proveedores';b.hidden=true;b.onclick=()=>open(id);if(id!=='fp')wrapper.append(b);input.before(wrapper);
  if(id==='fp'){input.style.display='none';input.removeAttribute('required');}input.placeholder='Nombre del proveedor (o seleccionar arriba)';input.addEventListener('input',()=>{if(Array.from(select.options).some(o=>o.value===input.value))select.value=input.value;else select.value='';});input.addEventListener('focus',refresh);
  }
  paint();}

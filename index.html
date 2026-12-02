@@ -2481,7 +2481,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   <div class="sec-title">🧾 Facturas de Proveedores</div>
   <div class="g2">
     <div class="card">
-      <div class="card-title">Nueva Factura</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div class="card-title" style="margin:0">Nueva Factura</div><button type="button" id="aq-prov-nuevo-visible" class="btn bp" style="display:inline-flex!important;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border-radius:9px;background:#1765b8;color:#fff;font-weight:700" onclick="if(typeof window.aqAbrirCatalogoProveedores==='function'){window.aqAbrirCatalogoProveedores()}else{showNotif('Actualiza la página para cargar el catálogo de proveedores','#c62828')}">＋ Nuevo proveedor</button></div>
       <div class="fg" style="margin-bottom:12px">
         <label for="aq-fact-tipo-registro">¿Qué deseas registrar?</label>
         <select id="aq-fact-tipo-registro" onchange="aqCambiarTipoFactura()" style="font-weight:650;width:100%">
@@ -22998,7 +22998,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   </div>
 </dialog>
 <script src="./js/aq-asistencia.js?v=20261201-1"></script>
-<script src="./js/aq-proveedores.js?v=20261201-boton3"></script>
+<script src="./js/aq-proveedores.js?v=20261201-visible4"></script>
 <script>
 (function(){
 'use strict';

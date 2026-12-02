@@ -5,11 +5,11 @@ const el=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=tx
 const norm=s=>String(s||'').trim().toLocaleLowerCase('es');
 function paint(){
   for(const id of ids){const input=document.getElementById(id), select=document.getElementById('aq-prov-select-'+id);if(!input||!select)continue;
-    const value=input.value;select.replaceChildren(new Option('— Seleccionar proveedor —',''));
+    const value=input.value;select.replaceChildren(new Option('Seleccionar proveedor',''));
     rows.filter(r=>r.activo).forEach(r=>select.add(new Option(r.nombre,r.nombre)));
     if(value&&!Array.from(select.options).some(o=>o.value===value)){if(id==='fp')input.value='';else select.add(new Option(value,value));}
     select.value=input.value;
-    const b=document.getElementById('aq-prov-admin-'+id);if(b)b.hidden=CU?.rol!=='jefe';
+    const b=document.getElementById('aq-prov-admin-'+id);if(b){b.hidden=CU?.rol!=='jefe';b.style.display=b.hidden?'none':'flex';}
   }
 }
 async function refresh(){
@@ -48,9 +48,9 @@ function open(id){
 }
 function init(){for(const id of ids){const input=document.getElementById(id);if(!input||document.getElementById('aq-prov-select-'+id))continue;
  const wrapper=el('div');wrapper.style.cssText='display:flex;flex-direction:column;gap:7px;align-items:stretch;margin-bottom:4px';
- const select=el('select');select.id='aq-prov-select-'+id;select.style.cssText='min-width:0;width:100%;min-height:38px';select.setAttribute('aria-label','Seleccionar proveedor registrado');select.add(new Option('— Seleccionar proveedor —',''));select.onchange=()=>{input.value=select.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+ const select=el('select');select.id='aq-prov-select-'+id;select.style.cssText='min-width:0;width:100%;min-height:38px';select.setAttribute('aria-label','Seleccionar proveedor registrado');select.add(new Option('Seleccionar proveedor',''));select.onchange=()=>{input.value=select.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
  select.addEventListener('focus',refresh);wrapper.append(select);
- const b=el('button','+ Gestionar proveedores');b.type='button';b.id='aq-prov-admin-'+id;b.className='btn bsm';b.hidden=true;b.onclick=()=>open(id);wrapper.append(b);input.before(wrapper);
+ const b=el('button','+ Nuevo proveedor');b.type='button';b.id='aq-prov-admin-'+id;b.className='btn bp';b.style.cssText='width:100%;min-height:38px;border-radius:9px;padding:9px 12px;font-size:12px;font-weight:700;justify-content:center;white-space:normal;background:#1765b8;color:#fff;border:1px solid #1765b8;';b.title='Agregar o gestionar proveedores';b.hidden=true;b.onclick=()=>open(id);wrapper.append(b);input.before(wrapper);
  if(id==='fp'){input.style.display='none';input.removeAttribute('required');}input.placeholder='Nombre del proveedor (o seleccionar arriba)';input.addEventListener('input',()=>{if(Array.from(select.options).some(o=>o.value===input.value))select.value=input.value;else select.value='';});input.addEventListener('focus',refresh);
  }
  paint();}

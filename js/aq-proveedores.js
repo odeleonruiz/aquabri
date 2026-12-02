@@ -27,7 +27,7 @@ function edit(r={}){
 function open(id){
  if(CU?.rol!=='jefe'){showNotif('Solo el usuario jefe puede registrar proveedores','#c62828');return;}
  if(!dialog){
- dialog=el('dialog');dialog.style.cssText='width:min(94vw,620px);max-height:85vh;overflow:auto;border:1px solid var(--borde);border-radius:14px;background:var(--fondo);color:var(--texto);padding:18px;box-shadow:0 12px 50px #0005';
+ dialog=el('dialog');dialog.id='aq-prov-dialog';dialog.style.cssText='position:fixed!important;inset:0!important;margin:auto!important;box-sizing:border-box;height:fit-content;max-width:calc(100vw - 24px);width:min(94vw,620px);max-height:85vh;overflow:auto;border:1px solid var(--borde);border-radius:14px;background:var(--fondo);color:var(--texto);padding:18px;box-shadow:0 12px 50px #0005';
  const heading=el('h3','Catálogo de proveedores');dialog.append(heading);
  list=el('div');list.style.cssText='max-height:170px;overflow:auto;margin:12px 0';dialog.append(list);
  const f=el('form');const hidden=el('input');hidden.type='hidden';hidden.name='id';f.append(hidden);
@@ -42,7 +42,7 @@ function open(id){
  if(!payload.nombre||payload.nombre.length<2){status.textContent='Escribe un nombre válido.';return;}
  const archived=rows.find(r=>!r.activo&&norm(r.nombre)===norm(payload.nombre));const targetKey=key||archived?.id;if(rows.some(r=>String(r.id)!==String(targetKey)&&norm(r.nombre)===norm(payload.nombre))){status.textContent='Ya existe un proveedor con ese nombre.';return;}
  save.disabled=true;try{const q=targetKey?sb.from('aq_catalogo_proveedores').update(payload).eq('id',targetKey):sb.from('aq_catalogo_proveedores').insert(payload);const {data,error}=await q.select('id').single();if(error||!data)throw error||new Error('Sin confirmación');await refresh();const target=document.getElementById(dialog.dataset.target);if(target&&payload.activo)target.value=payload.nombre;paint();status.textContent='Proveedor guardado.';edit(rows.find(r=>r.id===data.id)||payload);}catch(e){status.textContent='No se pudo guardar: '+(e.message||'Error');}finally{save.disabled=false;}};
- dialog.append(f);document.body.append(dialog);
+ dialog.append(f);const style=el('style');style.textContent='#aq-prov-dialog::backdrop{background:#10243b88;backdrop-filter:blur(2px)}';document.head.append(style);document.body.append(dialog);
  }
  dialog.dataset.target=id;status.textContent='';edit();render();dialog.showModal();refresh();
 }

@@ -32,12 +32,11 @@ function open(id){
  list=el('div');list.style.cssText='max-height:170px;overflow:auto;margin:12px 0';dialog.append(list);
  const f=el('form');const hidden=el('input');hidden.type='hidden';hidden.name='id';f.append(hidden);
  for(const [k,label] of [['nombre','Nombre comercial *'],['nit','NIT'],['telefono','Teléfono'],['direccion','Dirección'],['productos','Productos que suministra']]){const w=el('label',label);w.style.cssText='display:block;margin:8px 0';const i=el('input');i.name=k;i.maxLength=k==='nombre'?160:500;i.required=k==='nombre';i.style.cssText='width:100%;display:block';w.append(i);f.append(w);}
- const w=el('label',' Activo');const ck=el('input');ck.type='checkbox';ck.name='activo';w.prepend(ck);f.append(w);
+ const w=el('label');w.style.cssText='display:flex!important;align-items:center;justify-content:flex-start;gap:9px;margin:14px 0;cursor:pointer;font-size:13px;font-weight:600';const ck=el('input');ck.type='checkbox';ck.name='activo';ck.style.cssText='width:18px!important;height:18px!important;min-width:18px!important;margin:0!important;padding:0!important;flex:0 0 18px;accent-color:#1765b8';w.append(ck,el('span','Proveedor activo'));f.append(w);
  status=el('p');status.setAttribute('role','status');f.append(status);
- const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:12px';
- const save=el('button','Guardar proveedor');save.type='submit';save.className='btn bp';actions.append(save);
- const fresh=el('button','Nuevo');fresh.type='button';fresh.className='btn';fresh.onclick=()=>{edit();status.textContent='';};actions.append(fresh);
- const close=el('button','Cerrar');close.type='button';close.className='btn';close.onclick=()=>dialog.close();actions.append(close);f.append(actions);
+ const actions=el('div');actions.style.cssText='display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--borde)';
+ const save=el('button','Guardar proveedor');save.type='submit';save.className='btn bp';save.style.cssText='min-height:40px;padding:10px 16px;border-radius:9px;font-weight:650';
+ const close=el('button','Cerrar');close.type='button';close.className='btn';close.style.cssText='min-height:40px;padding:10px 16px;border:1px solid var(--borde);border-radius:9px';close.onclick=()=>dialog.close();actions.append(close,save);f.append(actions);
  f.onsubmit=async ev=>{ev.preventDefault();if(CU?.rol!=='jefe')return;const d=new FormData(f), key=d.get('id'), payload={activo:ck.checked};for(const k of ['nombre','nit','telefono','direccion','productos'])payload[k]=String(d.get(k)||'').trim()||null;
  if(!payload.nombre||payload.nombre.length<2){status.textContent='Escribe un nombre válido.';return;}
  const archived=rows.find(r=>!r.activo&&norm(r.nombre)===norm(payload.nombre));const targetKey=key||archived?.id;if(rows.some(r=>String(r.id)!==String(targetKey)&&norm(r.nombre)===norm(payload.nombre))){status.textContent='Ya existe un proveedor con ese nombre.';return;}

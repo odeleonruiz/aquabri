@@ -2483,12 +2483,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     <div class="card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div class="card-title" style="margin:0">Nueva Factura</div><button type="button" id="aq-prov-nuevo-visible" class="btn bp" style="display:inline-flex!important;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border-radius:9px;background:#1765b8;color:#fff;font-weight:700" onclick="if(typeof window.aqAbrirCatalogoProveedores==='function'){window.aqAbrirCatalogoProveedores()}else{showNotif('Actualiza la página para cargar el catálogo de proveedores','#c62828')}">＋ Nuevo proveedor</button></div>
       <div class="fg" style="margin-bottom:12px">
-        <label for="aq-fact-tipo-registro">¿Qué deseas registrar?</label>
-        <select id="aq-fact-tipo-registro" onchange="aqCambiarTipoFactura()" style="font-weight:650;width:100%">
-          <option value="inventario">📦 Compra de inventario (con artículos y costo FIFO)</option>
-          <option value="gasto">🧾 Gasto operativo (sin agregar existencias)</option>
-          <option value="deuda">📋 Obligación con proveedor (sin artículos)</option>
-        </select>
+        <input type="hidden" id="aq-fact-tipo-registro" value="inventario">
         <div id="aq-fact-tipo-ayuda" style="font-size:11px;color:var(--texto2);margin-top:5px">Incrementa existencias y conserva su costo histórico, sin restarlo como gasto operativo.</div>
       </div>
       <div class="gf">
@@ -3039,6 +3034,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         <div class="fg"><label>Monto Q</label><input type="number" id="gm" value="0" step="0.01"></div>
         <div class="fg"><label>Fecha</label><input type="date" id="gf2"></div>
         <div class="fg"><label>Proveedor</label><input id="gprov"></div>
+        <div class="fg"><label>N° factura (opcional)</label><input id="g-num-factura" maxlength="100" placeholder="Número o referencia"></div>
         <div class="fg"><label>Notas</label><input id="gn"></div>
         <div class="fg" style="grid-column:1/-1">
           <label for="g-metodo">💳 ¿De dónde se pagó este gasto?</label>
@@ -13354,9 +13350,9 @@ function fillGPagador(){
 }
 
 function aqGastosMetodoEtiqueta(notas){
-  const cod=String(notas||'').match(/\[AQ-GP:(EFECTIVO|TRANSFERENCIA|OTRO|SIN_CAJA)\]/i)?.[1]?.toUpperCase()||'';
+  const cod=String(notas||'').match(/\[AQ-GP:(EFECTIVO|TRANSFERENCIA|OTRO|SIN_CAJA|CREDITO_PROVEEDOR)\]/i)?.[1]?.toUpperCase()||'';
   return ({EFECTIVO:'💵 Efectivo de Caja',TRANSFERENCIA:'🏦 Transferencia',OTRO:'💳 Tarjeta / otro',
-    SIN_CAJA:'🧾 Sin salida de Caja'})[cod]||'— Anterior sin clasificar';
+    SIN_CAJA:'🧾 Sin salida de Caja',CREDITO_PROVEEDOR:'📋 Gasto a crédito'})[cod]||'— Anterior sin clasificar';
 }
 function aqGastosAyudaMetodo(){
   const select=document.getElementById('g-metodo'),ayuda=document.getElementById('g-metodo-ayuda');
@@ -13366,13 +13362,13 @@ function aqGastosAyudaMetodo(){
     transferencia:'Se anotará el gasto y una salida bancaria identificada en Caja, sin reducir el efectivo físico.',
     otro:'Se anotará el gasto y una salida por tarjeta/otro medio, sin reducir el efectivo físico.',
     sin_caja:'Ya se pagó con dinero de una persona o fuente externa, no desde Caja AQUABRI. No usar para una deuda pendiente.',
-    credito_proveedor:'El gasto NO se guardará aquí. Te llevaré a Facturas Proveedores para registrar el gasto y la deuda en una sola operación. Requiere proveedor.',
+    credito_proveedor:'Se registrarán el gasto y la deuda del proveedor en una sola operación, sin factura de inventario ni salida de Caja.',
     '':'Selecciona cómo se pagó. Esto permite distinguir gastos registrados y salidas de Caja.'
   };
   ayuda.textContent=explicaciones[select.value]||explicaciones[''];
   const boton=document.getElementById('g-guardar');
   if(boton&&!boton.disabled)boton.textContent=select.value==='credito_proveedor'
-    ?'📋 Continuar a Facturas (crédito)':'💾 Registrar';
+    ?'💾 Registrar gasto a crédito':'💾 Registrar';
 }
 async function aqRecargarGastos(){
   // No es necesario recargar ventas, clientes ni inventario al registrar un gasto.
@@ -13462,13 +13458,9 @@ async function saveGasto(){
       el('gprov')?.focus();
       return;
     }
-    // No enviar metodo=credito_proveedor al RPC de pago: llevar a Facturas.
-    await aqPasarFacturaDesdeGastos('gasto',{
-      fecha,cat,descripcion,monto,proveedor,notas:el('gn')?.value?.trim()||''
-    });
-    return;
+
   }
-  if(!['efectivo','transferencia','otro','sin_caja'].includes(metodo)){
+  if(!['efectivo','transferencia','otro','sin_caja','credito_proveedor'].includes(metodo)){
     showNotif('Selecciona de dónde se pagó el gasto','#c62828');el('g-metodo')?.focus();return;
   }
   const empleadoId=pagadorVal==='jefe'?null:Number(pagadorVal);
@@ -13476,7 +13468,7 @@ async function saveGasto(){
     showNotif('Selecciona un responsable válido','#c62828');return;
   }
   const datos={fecha,cat,descripcion,proveedor:el('gprov')?.value?.trim()||'',monto,notas:el('gn')?.value?.trim()||'',
-    empleado_id:empleadoId,metodo};
+    empleado_id:metodo==='credito_proveedor'?null:empleadoId,metodo,numero_factura:el('g-num-factura')?.value?.trim()||''};
   const fingerprint=JSON.stringify(datos);
   if(window._aqGastoPendiente?.fingerprint!==fingerprint){
     window._aqGastoPendiente={
@@ -13498,12 +13490,13 @@ async function saveGasto(){
     if(!resp.data?.id)throw new Error('Supabase no confirmó el ID del gasto.');
     confirmado=resp.data;
     window._aqGastoPendiente=null;
-    ['gm','gd','gprov','gn'].forEach(id=>{if(el(id))el(id).value='';});
+    ['gm','gd','gprov','gn','g-num-factura'].forEach(id=>{if(el(id))el(id).value='';});
     el('g-metodo').value='';
     aqGastosAyudaMetodo();
     try{
       await aqRecargarGastos();
-      showNotif('✅ Gasto #'+confirmado.id+' guardado. '+(confirmado.caja_id?'Salida de Caja vinculada.':'No se descontó dinero de Caja.'));
+      if(metodo==='credito_proveedor')await loadAll();
+      showNotif('✅ Gasto #'+confirmado.id+' guardado. '+(metodo==='credito_proveedor'?'Deuda registrada sin salida de Caja.':confirmado.caja_id?'Salida de Caja vinculada.':'No se descontó dinero de Caja.'));
     }catch(err){
       console.warn('Gasto registrado, pero la lista no pudo actualizarse',err);
       showNotif('✅ Gasto #'+confirmado.id+' registrado, pero falló la recarga de la lista. Actualiza la pantalla.','#e65100');
@@ -13547,7 +13540,7 @@ function renderGastos(){
           <div style="flex:1">
             <div style="font-size:13px;font-weight:700">${g.descripcion}</div>
             <div style="font-size:10px;color:var(--gris);margin-top:2px">${g.fecha} · <span class="badge bgr" style="font-size:9px">${g.cat}</span></div>
-            <div style="font-size:10px;color:var(--gris);margin-top:3px">${aqGastosMetodoEtiqueta(g.notas)}</div>
+            <div style="font-size:10px;color:var(--gris);margin-top:3px">${aqGastosMetodoEtiqueta(g.notas)}${g.numero_factura?' · Factura: '+aqLimpiarTextoHist(g.numero_factura):''}</div>
             ${g.proveedor?`<div style="font-size:10px;color:var(--gris)">${g.proveedor}</div>`:''}
           </div>
           <div style="text-align:right;flex-shrink:0;margin-left:8px">
@@ -13559,7 +13552,7 @@ function renderGastos(){
     :'<p class="tmuted" style="text-align:center;padding:16px">Sin gastos en este período</p>');
   } else {
     document.getElementById('gastos-tbody').innerHTML=filtrados.length
-      ?filtrados.map(g=>`<tr><td>${g.fecha}</td><td><span class="badge bgr" style="font-size:9px">${g.cat}</span></td><td>${g.descripcion}</td><td>${g.proveedor||'—'}</td><td style="font-size:11px">${aqGastosMetodoEtiqueta(g.notas)}</td><td><b>${fQ(g.monto)}</b></td><td><button class="btn bd bsm" onclick="delGasto(${g.id})">🗑</button></td></tr>`).join('')
+      ?filtrados.map(g=>`<tr><td>${g.fecha}</td><td><span class="badge bgr" style="font-size:9px">${g.cat}</span></td><td>${g.descripcion}${g.numero_factura?'<div style="font-size:11px;color:var(--gris)">Factura: '+aqLimpiarTextoHist(g.numero_factura)+'</div>':''}</td><td>${g.proveedor||'—'}</td><td style="font-size:11px">${aqGastosMetodoEtiqueta(g.notas)}</td><td><b>${fQ(g.monto)}</b></td><td><button class="btn bd bsm" onclick="delGasto(${g.id})">🗑</button></td></tr>`).join('')
       +`<tr style="background:#fff3e0"><td colspan="5" style="font-weight:700;text-align:right">Total período:</td><td><b style="color:var(--rojo)">${fQ(totalFiltrado)}</b></td><td></td></tr>`
       :'<tr><td colspan="7" class="tmuted" style="text-align:center;padding:12px">Sin gastos en este período</td></tr>';
   }

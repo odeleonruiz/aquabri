@@ -7,8 +7,8 @@ function paint(){
   for(const id of ids){const input=document.getElementById(id), select=document.getElementById('aq-prov-select-'+id);if(!input||!select)continue;
     const value=input.value;select.replaceChildren(new Option('— Seleccionar proveedor —',''));
     rows.filter(r=>r.activo).forEach(r=>select.add(new Option(r.nombre,r.nombre)));
-    if(value&&!Array.from(select.options).some(o=>o.value===value))select.add(new Option(value,value));
-    select.value=value;
+    if(value&&!Array.from(select.options).some(o=>o.value===value)){if(id==='fp')input.value='';else select.add(new Option(value,value));}
+    select.value=input.value;
     const b=document.getElementById('aq-prov-admin-'+id);if(b)b.hidden=CU?.rol!=='jefe';
   }
 }
@@ -17,7 +17,7 @@ async function refresh(){
  loading=(async()=>{try{const {data,error}=await sb.from('aq_catalogo_proveedores').select('id,nombre,nit,telefono,direccion,productos,activo').order('nombre');if(error)throw error;rows=data||[];paint();if(dialog?.open)render();}catch(e){console.warn('Catálogo proveedores:',e.message);if(status)status.textContent='No se pudo cargar el catálogo.';}finally{loading=null;}})();return loading;
 }
 function render(){
- list.replaceChildren();for(const r of rows){const b=el('button',r.nombre+(r.activo?'':' (inactivo)'));b.type='button';b.className='btn';b.style.cssText='width:100%;text-align:left;margin:3px 0';b.onclick=()=>edit(r);list.append(b);}
+ list.replaceChildren();const active=rows.filter(r=>r.activo);if(!active.length)list.append(el('p','No hay proveedores activos. Agrega uno nuevo.'));for(const r of active){const b=el('button',r.nombre+(r.activo?'':' (inactivo)'));b.type='button';b.className='btn';b.style.cssText='width:100%;text-align:left;margin:3px 0';b.onclick=()=>edit(r);list.append(b);}
 }
 function edit(r={}){
  dialog.querySelector('[name=id]').value=r.id||'';
@@ -40,18 +40,18 @@ function open(id){
  const close=el('button','Cerrar');close.type='button';close.className='btn';close.onclick=()=>dialog.close();actions.append(close);f.append(actions);
  f.onsubmit=async ev=>{ev.preventDefault();if(CU?.rol!=='jefe')return;const d=new FormData(f), key=d.get('id'), payload={activo:ck.checked};for(const k of ['nombre','nit','telefono','direccion','productos'])payload[k]=String(d.get(k)||'').trim()||null;
  if(!payload.nombre||payload.nombre.length<2){status.textContent='Escribe un nombre válido.';return;}
- if(rows.some(r=>String(r.id)!==String(key)&&norm(r.nombre)===norm(payload.nombre))){status.textContent='Ya existe un proveedor con ese nombre.';return;}
- save.disabled=true;try{const q=key?sb.from('aq_catalogo_proveedores').update(payload).eq('id',key):sb.from('aq_catalogo_proveedores').insert(payload);const {data,error}=await q.select('id').single();if(error||!data)throw error||new Error('Sin confirmación');await refresh();const target=document.getElementById(dialog.dataset.target);if(target&&payload.activo)target.value=payload.nombre;paint();status.textContent='Proveedor guardado.';edit(rows.find(r=>r.id===data.id)||payload);}catch(e){status.textContent='No se pudo guardar: '+(e.message||'Error');}finally{save.disabled=false;}};
+ const archived=rows.find(r=>!r.activo&&norm(r.nombre)===norm(payload.nombre));const targetKey=key||archived?.id;if(rows.some(r=>String(r.id)!==String(targetKey)&&norm(r.nombre)===norm(payload.nombre))){status.textContent='Ya existe un proveedor con ese nombre.';return;}
+ save.disabled=true;try{const q=targetKey?sb.from('aq_catalogo_proveedores').update(payload).eq('id',targetKey):sb.from('aq_catalogo_proveedores').insert(payload);const {data,error}=await q.select('id').single();if(error||!data)throw error||new Error('Sin confirmación');await refresh();const target=document.getElementById(dialog.dataset.target);if(target&&payload.activo)target.value=payload.nombre;paint();status.textContent='Proveedor guardado.';edit(rows.find(r=>r.id===data.id)||payload);}catch(e){status.textContent='No se pudo guardar: '+(e.message||'Error');}finally{save.disabled=false;}};
  dialog.append(f);document.body.append(dialog);
  }
  dialog.dataset.target=id;status.textContent='';edit();render();dialog.showModal();refresh();
 }
 function init(){for(const id of ids){const input=document.getElementById(id);if(!input||document.getElementById('aq-prov-select-'+id))continue;
- const wrapper=el('div');wrapper.style.cssText='display:flex;gap:6px;align-items:center;margin-bottom:4px';
- const select=el('select');select.id='aq-prov-select-'+id;select.style.cssText='flex:1;min-width:0;width:100%';select.setAttribute('aria-label','Seleccionar proveedor registrado');select.add(new Option('— Seleccionar proveedor —',''));select.onchange=()=>{input.value=select.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+ const wrapper=el('div');wrapper.style.cssText='display:flex;flex-direction:column;gap:7px;align-items:stretch;margin-bottom:4px';
+ const select=el('select');select.id='aq-prov-select-'+id;select.style.cssText='min-width:0;width:100%;min-height:38px';select.setAttribute('aria-label','Seleccionar proveedor registrado');select.add(new Option('— Seleccionar proveedor —',''));select.onchange=()=>{input.value=select.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
  select.addEventListener('focus',refresh);wrapper.append(select);
- const b=el('button','+ Proveedor');b.type='button';b.id='aq-prov-admin-'+id;b.className='btn bsm';b.hidden=true;b.onclick=()=>open(id);wrapper.append(b);input.before(wrapper);
- input.placeholder='Nombre del proveedor (o seleccionar arriba)';input.addEventListener('input',()=>{if(Array.from(select.options).some(o=>o.value===input.value))select.value=input.value;else select.value='';});input.addEventListener('focus',refresh);
+ const b=el('button','+ Gestionar proveedores');b.type='button';b.id='aq-prov-admin-'+id;b.className='btn bsm';b.hidden=true;b.onclick=()=>open(id);wrapper.append(b);input.before(wrapper);
+ if(id==='fp'){input.style.display='none';input.removeAttribute('required');}input.placeholder='Nombre del proveedor (o seleccionar arriba)';input.addEventListener('input',()=>{if(Array.from(select.options).some(o=>o.value===input.value))select.value=input.value;else select.value='';});input.addEventListener('focus',refresh);
  }
  paint();}
  let lastUser=null;function tick(){init();const uid=CU?.id||null;if(uid!==lastUser){lastUser=uid;rows=[];paint();if(uid)refresh();}}

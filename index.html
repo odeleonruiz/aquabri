@@ -917,6 +917,7 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
     <div class="topbar">
       <button class="tb-toggle" onclick="toggleSB()">☰</button>
       <div class="tb-title" id="tb-title">Inicio</div>
+      <button type="button" id="aq-refresh-app" title="Recargar toda la aplicación" aria-label="Recargar aplicación" onclick="if(window._cobrando){showNotif('Espera a que termine la venta antes de recargar.','#c62828');return;}if(confirm('¿Recargar la aplicación? Los datos guardados se conservan; los formularios y el carrito sin guardar podrían perderse.'))window.location.reload();" style="background:transparent;border:1px solid rgba(255,255,255,.55);border-radius:8px;color:#fff;padding:5px 9px;cursor:pointer;font-size:14px;white-space:nowrap">↻ Actualizar</button>
        <button type="button" id="aq-theme-toggle" onclick="aqToggleTema()" aria-label="Cambiar tema claro u oscuro" title="Modo oscuro o claro">🌙 Oscuro</button>
       <button type="button" id="aq-asistencia-abrir" hidden>Asistencia</button>
       <span id="tb-user" style="font-size:11px;color:rgba(255,255,255,.8)"></span>

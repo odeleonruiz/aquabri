@@ -4428,12 +4428,12 @@ async function goPage(p){
       }
     },600);
   }
-  if(p==='inventario'){renderProds();renderIns();renderCatsLista();fillCatSel();fillInsSel();fillPbpSel();setTimeout(renderAlertasStock,300);}
+  if(p==='inventario'){await aqStockRutaRefrescar();renderProds();renderIns();renderCatsLista();fillCatSel();fillInsSel();fillPbpSel();setTimeout(renderAlertasStock,300);}
   if(p==='envases'){fillEnvSelects();renderEnvases();updateEnvStats();}
   if(p==='activos'){fillActSelects();fillActItemsCatSelect();renderActivos();renderActCat();renderActResumen();renderActItemsLista();}
   if(p==='facturas'){renderFacturas();fillFactSel();aqCambiarTipoFactura();const sel=document.getElementById('aq-lotes-producto');if(sel){sel.innerHTML='<option value="">Todos los productos</option>'+D.prods.map(p=>'<option value="'+p.id+'">'+aqIncHtml(p.nombre)+'</option>').join('');}}
   if(p==='vehiculos'){renderVehiculos();}
-  if(p==='cargas'){fillVehSelects();renderCargasProdBtns();setTimeout(actualizarStockRuta,500);}
+  if(p==='cargas'){await aqStockRutaRefrescar();fillVehSelects();renderCargasProdBtns();setTimeout(actualizarStockRuta,500);}
   if(p==='caja'){initCaja();}
   if(p==='gastos'){
     const mob=window.innerWidth<=768;
@@ -12224,6 +12224,65 @@ async function aqSaveProductCore(){
   await loadAll();aqClearProductCore();renderProds();fillVSelects();fillPbpSel();showNotif('Producto guardado ✅');
 }
 
+// AQ-STOCK-TOTAL-20261203: productos.stock = total físico disponible, no solo bodega.
+let aqStockRutaCache=null;
+async function aqStockTotalRutaV1(){
+  const cargas=await aqRepLeerTodas('cargas','id,vehiculo_id,empleado_id,fecha,estado,carga_items(producto_id,nombre_producto,cantidad)',q=>q.eq('estado','En Ruta'));
+  const grupos=new Map(), enRuta={};
+  for(const c of cargas){
+    const key=c.empleado_id+'|'+c.fecha;
+    if(!grupos.has(key))grupos.set(key,{fecha:c.fecha,empleado:c.empleado_id,vehiculo:c.vehiculo_id,ids:[],items:{}});
+    const g=grupos.get(key);
+    if(g.vehiculo!==c.vehiculo_id)throw new Error('Hay cargas del mismo empleado en vehículos diferentes; requiere conciliación.');
+    g.ids.push(c.id);
+    for(const i of c.carga_items||[]){
+      const p=g.items[i.producto_id]||(g.items[i.producto_id]={nombre:i.nombre_producto,cargado:0,vendido:0});
+      p.cargado+=Number(i.cantidad||0);
+    }
+  }
+  for(const g of grupos.values()){
+    const {data:e,error:ee}=await sb.from('empleados').select('id,nombre,usuario_id').eq('id',g.empleado).single();
+    if(ee||!e)throw new Error('No se pudo identificar al empleado de la carga.');
+    let uid=e.usuario_id;
+    if(!uid){const u=await aqRepLeerTodas('usuarios','id',q=>q.eq('empleado_id',g.empleado));if(u.length!==1)throw new Error('Empleado sin usuario único vinculado a la carga.');uid=u[0].id;}
+    g.nombre=e.nombre;
+    const cerradas=await aqRepLeerTodas('cargas','id',q=>q.eq('empleado_id',g.empleado).eq('fecha',g.fecha).eq('estado','Finalizado'));
+    if(cerradas.length)throw new Error('Carga reabierta después de liquidar el mismo día: requiere conciliación.');
+    const ventas=await aqRepLeerTodas('ventas','id,venta_items(producto_id,cant,bonif_prod_id,bonif_cant)',q=>q.eq('usuario_id',uid).eq('fecha',g.fecha).eq('estado','Entregado'));
+    for(const v of ventas)for(const i of v.venta_items||[]){
+      if(g.items[i.producto_id])g.items[i.producto_id].vendido+=Number(i.cant||0);
+      const bp=i.bonif_prod_id||i.producto_id;
+      if(g.items[bp])g.items[bp].vendido+=Number(i.bonif_cant||0);
+    }
+    for(const [id,p] of Object.entries(g.items)){
+      p.queda=Math.max(0,p.cargado-p.vendido);
+      enRuta[id]=(enRuta[id]||0)+p.queda;
+    }
+  }
+  return {enRuta,grupos:[...grupos.values()]};
+}
+async function aqStockRutaRefrescar(){
+  try{aqStockRutaCache=await aqStockTotalRutaV1();return aqStockRutaCache;}
+  catch(e){aqStockRutaCache=null;console.error('Inventario por ubicación',e);return null;}
+}
+function aqStockBodega(p){return aqStockRutaCache?Number(p.stock||0)-Number(aqStockRutaCache.enRuta[p.id]||0):null;}
+async function aqValidarTrasladoStock(items,empleado,fecha,vehiculo){
+  const snapshot=await aqStockRutaRefrescar();
+  if(!snapshot)throw new Error('No se pudo conciliar el stock en ruta. No se guardó el traslado.');
+  const cerradas=await aqRepLeerTodas('cargas','id',q=>q.eq('empleado_id',empleado).eq('fecha',fecha).eq('estado','Finalizado'));
+  if(cerradas.length)throw new Error('Este empleado ya liquidó una carga en esta fecha; requiere conciliación para una nueva salida.');
+  if(snapshot.grupos.some(g=>String(g.empleado)===String(empleado)&&(g.fecha!==fecha||String(g.vehiculo)!==String(vehiculo))))throw new Error('El empleado tiene otra carga activa. Liquídala antes de iniciar una diferente.');
+  const totales={};
+  for(const i of items){if(!Number.isSafeInteger(Number(i.cant))||Number(i.cant)<=0)throw new Error('Cantidad inválida.');totales[i.pid]=(totales[i.pid]||0)+Number(i.cant);}
+  const {data:prods,error}=await sb.from('productos').select('id,nombre,stock').in('id',Object.keys(totales).map(Number));
+  if(error||!prods)throw new Error('No se pudo comprobar existencias.');
+  for(const [id,n] of Object.entries(totales)){
+    const p=prods.find(p=>String(p.id)===id);
+    const b=p?aqStockBodega(p):null;
+    if(b===null||n>b)throw new Error((p?.nombre||'Producto')+': disponibles en bodega '+(b??'sin verificar')+', solicitados '+n+'.');
+  }
+}
+
 function renderProds(){
   const el=document.getElementById('prod-tbody');if(!el)return;
   const buscar=(document.getElementById('inv-buscar')?.value||'').toLowerCase().trim();
@@ -12262,7 +12321,8 @@ function renderProds(){
       </div>
       <div style="text-align:center;flex-shrink:0">
         <div style="font-size:20px;font-weight:900;color:${stockBajo?'var(--rojo)':'var(--azul)'}">${p.uds_paquete>1?Math.floor(p.stock/p.uds_paquete):p.stock}</div>
-        <div style="font-size:10px;color:var(--gris)">${p.uds_paquete>1?'paquetes':'stock'}</div>
+        <div style="font-size:10px;color:var(--gris)">${p.uds_paquete>1?'paquetes totales':'disponible total'}</div>
+        <div style="font-size:10px;color:var(--gris)">${aqStockRutaCache?'Bodega: '+aqStockBodega(p)+' · En ruta: '+(aqStockRutaCache.enRuta[p.id]||0):'Ubicaciones sin verificar'}</div>
         ${p.uds_paquete>1?`<div style="font-size:9px;color:var(--gris)">${p.stock} uds</div>`:''}
         <div style="display:flex;gap:3px;margin-top:4px">
           <button class="btn bsm" onclick="editProd(${p.id})">✏️</button>
@@ -13131,7 +13191,7 @@ function renderCargasProdBtns(){
     const cant=inCart?inCart.cant:0;
     return`<div style="display:flex;flex-direction:column;align-items:center;background:${cant>0?'#e3f2fd':'#f5f5f5'};border:2px solid ${cant>0?'var(--azul)':'#ddd'};border-radius:10px;padding:8px 10px;min-width:100px;gap:5px">
       <div style="font-size:11px;font-weight:700;text-align:center;line-height:1.2">${p.nombre}</div>
-      <div style="font-size:10px;color:var(--gris)">Stock: ${p.stock||0}</div>
+      <div style="font-size:10px;color:var(--gris)">Bodega: ${aqStockBodega(p)??'sin verificar'}</div>
       <div style="display:flex;align-items:center;gap:4px">
         <button onclick="cargProdCambia(${p.id},-1)" style="width:28px;height:28px;border-radius:50%;border:none;background:${cant>0?'var(--azul)':'#ccc'};color:#fff;font-size:16px;font-weight:700;cursor:pointer;line-height:1;touch-action:manipulation;flex-shrink:0">−</button>
         <input type="number" min="0" value="${cant}"
@@ -13186,6 +13246,8 @@ async function saveCarga(){
   showLoad(true);
   const fecha=document.getElementById('carg-fecha').value;
   const vehiculoId=parseInt(document.getElementById('carg-veh').value);
+  try{await aqValidarTrasladoStock(cargaItems,parseInt(document.getElementById('carg-emp').value),fecha,vehiculoId);}
+  catch(e){showLoad(false);showNotif(e.message,'#c62828');return;}
   // Calcular número de carga del día para este vehículo
   const{data:cargasDia}=await sb.from('cargas').select('id').eq('vehiculo_id',vehiculoId).eq('fecha',fecha);
   const numDelDia=(cargasDia?.length||0)+1;
@@ -13203,19 +13265,16 @@ async function saveCarga(){
       carga_id:carga.id,producto_id:item.pid,
       nombre_producto:item.nombre,cantidad:item.cant
     }));
-    const prod=D.prods.find(p=>p.id===item.pid);
-    if(prod){
-      const ns=Math.max(0,parseInt(prod.stock||0)-item.cant);
-      prod.stock=ns;
-      promesas.push(sb.from('productos').update({stock:ns}).eq('id',item.pid));
-    }
+    // Traslado: el total físico no cambia.
   }
-  await Promise.all(promesas);
+  const resultados=await Promise.all(promesas);
+  if(resultados.some(r=>r.error)){showLoad(false);showNotif('Carga parcial: revisa sus productos antes de reintentar.','#c62828');return;}
+  await aqStockRutaRefrescar();
   cargaItems=[];renderCargaItems();renderCargasProdBtns();
   document.getElementById('carg-desc').value='';
   await loadAll();renderCargasTabla();renderCargasLista();renderCargasProdBtns();
   showLoad(false);
-  showNotif('✅ Carga '+numDelDia+' registrada — stock descontado');
+  showNotif('✅ Carga '+numDelDia+' registrada — traslado a vehículo');
 }
 
 // Recargar: agregar más producto a una carga activa
@@ -13231,12 +13290,12 @@ async function abrirRecargar(cargaId){
 }
 function renderRecargaBtns(){
   const el=document.getElementById('recarga-prod-btns');if(!el)return;
-  el.innerHTML=(D.prods||[]).filter(p=>parseInt(p.stock||0)>0).map(p=>{
+  el.innerHTML=(D.prods||[]).filter(p=>aqStockBodega(p)>0).map(p=>{
     const inCart=_recargaItems.find(i=>i.pid===p.id);
     const cant=inCart?inCart.cant:0;
     return`<div style="border:1.5px solid ${cant>0?'var(--azul)':'#e0e0e0'};border-radius:10px;padding:8px;text-align:center;min-width:100px;background:${cant>0?'var(--azulc)':'#fff'}">
       <div style="font-size:11px;font-weight:700">${p.nombre}</div>
-      <div style="font-size:10px;color:var(--gris)">Stock: ${p.stock||0}</div>
+      <div style="font-size:10px;color:var(--gris)">Bodega: ${aqStockBodega(p)??'sin verificar'}</div>
       <div style="display:flex;align-items:center;gap:4px;justify-content:center;margin-top:4px">
         <button onclick="recargaCambia(${p.id},-1)" style="width:28px;height:28px;border-radius:50%;border:none;background:var(--azulm);font-size:16px;cursor:pointer">−</button>
         <input type="number" min="0" value="${cant}" style="width:46px;text-align:center;font-size:15px;font-weight:800;border:1.5px solid #ccc;border-radius:6px;padding:2px"
@@ -13251,7 +13310,7 @@ function recargaCambia(pid,delta){
   const prod=D.prods.find(p=>p.id===pid);if(!prod)return;
   const ex=_recargaItems.find(i=>i.pid===pid);
   const actual=ex?ex.cant:0;
-  const nuevo=Math.max(0,Math.min(actual+delta,parseInt(prod.stock||0)));
+  const nuevo=Math.max(0,Math.min(actual+delta,Math.max(0,aqStockBodega(prod)??0)));
   recargaSetCant(pid,nuevo);
   renderRecargaBtns();
 }
@@ -13273,30 +13332,32 @@ function renderRecargaItems(){
 async function guardarRecarga(){
   if(!_recargaItems.length){showNotif('Agrega productos','#c62828');return;}
   showLoad(true);
+  try{
+    const {data:c,error}=await sb.from('cargas').select('empleado_id,fecha,vehiculo_id,estado').eq('id',_recargaCargaId).single();
+    if(error||!c||c.estado!=='En Ruta')throw new Error('Carga no disponible.');
+    await aqValidarTrasladoStock(_recargaItems,c.empleado_id,c.fecha,c.vehiculo_id);
+  }catch(e){showLoad(false);showNotif(e.message,'#c62828');return;}
   const promesas=[];
   for(const item of _recargaItems){
     // Buscar si ya existe ese producto en la carga para sumar
     const{data:exist}=await sb.from('carga_items').select('id,cantidad').eq('carga_id',_recargaCargaId).eq('producto_id',item.pid).maybeSingle();
     if(exist){
-      promesas.push(sb.from('carga_items').update({cantidad:exist.cantidad+item.cant}).eq('id',exist.id));
+      promesas.push(sb.from('carga_items').update({cantidad:Number(exist.cantidad)+Number(item.cant)}).eq('id',exist.id));
     } else {
       const prod=D.prods.find(p=>p.id===item.pid);
       promesas.push(sb.from('carga_items').insert({carga_id:_recargaCargaId,producto_id:item.pid,nombre_producto:item.nombre||prod?.nombre,cantidad:item.cant}));
     }
     // Descontar del inventario
-    const prod=D.prods.find(p=>p.id===item.pid);
-    if(prod){
-      const ns=Math.max(0,parseInt(prod.stock||0)-item.cant);
-      prod.stock=ns;
-      promesas.push(sb.from('productos').update({stock:ns}).eq('id',item.pid));
-    }
+    // Recarga: el total físico no cambia.
   }
-  await Promise.all(promesas);
+  const resultados=await Promise.all(promesas);
+  if(resultados.some(r=>r.error)){showLoad(false);showNotif('Recarga parcial: revisa la carga antes de reintentar.','#c62828');return;}
+  await aqStockRutaRefrescar();
   document.getElementById('modal-recargar').style.display='none';
   _recargaCargaId=null;_recargaItems=[];
   await loadAll();renderCargasLista();
   showLoad(false);
-  showNotif('✅ Recarga agregada — stock descontado');
+  showNotif('✅ Recarga agregada — traslado a vehículo');
 }
 
 async function renderCargasLista(){
@@ -18730,11 +18791,13 @@ async function abrirLiquidacionGrupo(ids){
   cargaAgrupada.carga_items=Object.values(itemsMap);
   _liqCargaActual=cargaAgrupada;
   // Buscar ventas del empleado del día
+  const {data:empLink}=await sb.from('empleados').select('usuario_id').eq('id',c0.empleado_id).single();
   const{data:usuEmp}=await sb.from('usuarios').select('id').eq('empleado_id',c0.empleado_id).maybeSingle();
-  const usuarioId=usuEmp?.id||null;
+  const usuarioId=empLink?.usuario_id||usuEmp?.id||null;
+  if(!usuarioId){showLoad(false);showNotif('Empleado sin usuario vinculado.','#c62828');return;}
   let ventasQuery=sb.from('ventas')
     .select('*,clientes(nombre),venta_items(*,productos(nombre,precio))')
-    .gte('fecha',c0.fecha).order('id',{ascending:false});
+    .eq('fecha',c0.fecha).eq('estado','Entregado').order('id',{ascending:false});
   if(usuarioId)ventasQuery=ventasQuery.eq('usuario_id',usuarioId);
   const{data:ventasEmp}=await ventasQuery;
   await aqLiqPrepararExclusion(ventasEmp,c0.fecha,cargaAgrupada.carga_items);
@@ -18747,7 +18810,7 @@ async function abrirLiquidacionGrupo(ids){
           yaVendido+=parseInt(vi.cant||0);
           yaVendidoMonto+=parseFloat(vi.subtotal||vi.cant*(vi.precio_venta||vi.productos?.precio||0));
         }
-        if(vi.bonif_prod_id===item.producto_id)yaBonificado+=parseInt(vi.bonif_cant||0);
+        if((vi.bonif_prod_id||vi.producto_id)===item.producto_id)yaBonificado+=parseInt(vi.bonif_cant||0);
       });
     });
     const regresa=Math.max(0,item.cantidad-yaVendido-yaBonificado);
@@ -18817,12 +18880,14 @@ async function abrirLiquidacion(cargaId){
   carga._emp=empData;
   _liqCargaActual=carga;
   // Buscar usuario ligado al empleado para filtrar sus ventas
+  const {data:empLink}=await sb.from('empleados').select('usuario_id').eq('id',carga.empleado_id).single();
   const{data:usuEmp}=await sb.from('usuarios').select('id').eq('empleado_id',carga.empleado_id).maybeSingle();
-  const usuarioId=usuEmp?.id||null;
+  const usuarioId=empLink?.usuario_id||usuEmp?.id||null;
+  if(!usuarioId){showLoad(false);showNotif('Empleado sin usuario vinculado.','#c62828');return;}
   // Traer TODAS las ventas desde la fecha de la carga (sin filtrar por estado para no perder ninguna)
   let ventasQuery=sb.from('ventas')
     .select('*,clientes(nombre),venta_items(*,productos(nombre,precio))')
-    .gte('fecha',carga.fecha)
+    .eq('fecha',carga.fecha).eq('estado','Entregado')
     .order('id',{ascending:false});
   if(usuarioId)ventasQuery=ventasQuery.eq('usuario_id',usuarioId);
   const{data:ventasEmp}=await ventasQuery;
@@ -18841,7 +18906,7 @@ async function abrirLiquidacion(cargaId){
           yaVendidoMonto+=parseFloat(vi.subtotal||vi.cant*(vi.precio_venta||vi.productos?.precio||0));
         }
         // bonificaciones: producto que se dio de bonif en esa línea
-        if(vi.bonif_prod_id===item.producto_id){
+        if((vi.bonif_prod_id||vi.producto_id)===item.producto_id){
           yaBonificado+=parseInt(vi.bonif_cant||0);
         }
       });
@@ -19040,23 +19105,17 @@ async function guardarLiquidacion(){
   showLoad(true);
   let totalVendido=0;
   const promesas=[];
-  // Calcular totales y devolver sobrantes al inventario
+  // En el modelo de stock total, el sobrante ya pertenece al inventario.
+  if(_liqItems.some(i=>Number(i.cantidad)!==Number(i.ya_vendido||0)+Number(i.ya_bonificado||0)+Number(i.cantidad_regresa||0))){
+    showLoad(false);showNotif('La carga tiene diferencias físicas. Concilia las cantidades antes de liquidar.','#c62828');return;
+  }
   _liqItems.forEach(item=>{
     const bonif=parseInt(item.bonificacion||0);
     const regresa=parseInt(item.cantidad_regresa||0);
     // El total de dinero viene de las ventas reales ya registradas
     totalVendido+=item.ya_vendido_monto||0;
-    // Devolver al inventario: los que regresan físicamente
-    const devolver=regresa;
-    if(devolver>0){
-      const prod=D.prods.find(p=>p.id===item.producto_id);
-      if(prod){
-        const ns=parseInt(prod.stock||0)+devolver;
-        prod.stock=ns;
-        promesas.push(sb.from('productos').update({stock:ns}).eq('id',item.producto_id));
-      }
-    }
-    // Las bonificaciones ya se descontaron del inventario al registrar la carga, no se devuelven
+    // Regreso a bodega: no sumar de nuevo al total.
+    // Las bonificaciones se descontaron al facturar.
   });
   const efectivo=parseFloat(document.getElementById('liq-efectivo').value)||0;
   const pctComision=parseFloat(_liqCargaActual.empleados?.comision_pct)||0;
@@ -19078,6 +19137,7 @@ async function guardarLiquidacion(){
     estado:'Liquidado'
   }).select().single();
   // Guardar items liquidación con bonificaciones
+  if(!liq){showLoad(false);showNotif('No se guardó la liquidación; no se cerró la carga.','#c62828');return;}
   if(liq){
     await sb.from('liquidacion_items').insert(_liqItems.map(item=>({
       liquidacion_id:liq.id,
@@ -20554,86 +20614,12 @@ function renderAlertasStock(){
 }
 
 async function actualizarStockRuta(){
-  // Cargar todas las cargas en ruta
-  const{data:cargas}=await sb.from('cargas')
-    .select('*,vehiculos(nombre),empleados(nombre),carga_items(producto_id,nombre_producto,cantidad,precio_venta)')
-    .eq('estado','En Ruta')
-    .order('fecha',{ascending:false});
-
-  const card=document.getElementById('card-stock-ruta');
-  const el=document.getElementById('stock-ruta-contenido');
-  if(!cargas?.length){card.style.display='none';return;}
-  card.style.display='';
-
-  let html='';
-  for(const carga of cargas){
-    // Buscar usuario del empleado
-    const{data:usuEmp}=await sb.from('usuarios').select('id').eq('empleado_id',carga.empleado_id).single();
-    const usuarioId=usuEmp?.id||null;
-
-    // Ventas del rutero desde la fecha de carga
-    let ventasQ=sb.from('ventas').select('*,venta_items(producto_id,cant)').eq('estado','Entregado').gte('fecha',carga.fecha);
-    if(usuarioId)ventasQ=ventasQ.eq('usuario_id',usuarioId);
-    const{data:ventas}=await ventasQ;
-
-    // Calcular vendido por producto
-    const vendidoMap={};
-    (ventas||[]).forEach(v=>{
-      (v.venta_items||[]).forEach(vi=>{
-        vendidoMap[vi.producto_id]=(vendidoMap[vi.producto_id]||0)+parseInt(vi.cant||0);
-      });
-    });
-
-    const totalVentasQ=(ventas||[]).reduce((s,v)=>s+parseFloat(v.total||0),0);
-    const creditosQ=(ventas||[]).filter(v=>v.estado==='Pendiente').reduce((s,v)=>s+parseFloat(v.total||0),0);
-
-    html+=`<div style="background:#f8f9fa;border:1.5px solid var(--azulm);border-radius:10px;padding:12px;margin-bottom:10px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
-        <div>
-          <div style="font-weight:700;font-size:13px">🚚 ${carga.vehiculos?.nombre||'?'} — ${carga.empleados?.nombre||'?'}</div>
-          <div style="font-size:10px;color:var(--gris)">Carga #${carga.id} · Salida: ${carga.fecha}</div>
-        </div>
-        <div style="text-align:right">
-          <div style="font-size:12px;font-weight:700;color:var(--verde)">Vendido: ${fQ(totalVentasQ)}</div>
-          <div style="font-size:10px;color:var(--gris)">${(ventas||[]).length} facturas</div>
-        </div>
-      </div>
-      <table style="width:100%;border-collapse:collapse;font-size:11px">
-        <thead><tr style="background:var(--azul);color:#fff">
-          <th style="padding:5px 8px;text-align:left">Producto</th>
-          <th style="padding:5px 8px;text-align:center">Salió</th>
-          <th style="padding:5px 8px;text-align:center">Vendido</th>
-          <th style="padding:5px 8px;text-align:center">Queda</th>
-        </tr></thead>
-        <tbody>
-          ${(carga.carga_items||[]).map(item=>{
-            const vendido=vendidoMap[item.producto_id]||0;
-            const queda=item.cantidad-vendido;
-            const pct=item.cantidad>0?Math.round(vendido/item.cantidad*100):0;
-            const color=queda<=0?'#c62828':queda<=2?'#e65100':'#2e7d32';
-            const barColor=queda<=0?'#c62828':queda<=2?'#e65100':'#2e7d32';
-            const bgBar=queda<=0?'#ffebee':queda<=2?'#fff3e0':'#e8f5e9';
-            return '<tr style="border-bottom:1px solid #eee;background:'+bgBar+'">'
-              +'<td style="padding:6px 8px;font-weight:600;font-size:12px">'+item.nombre_producto+'</td>'
-              +'<td style="padding:6px 8px;text-align:center;font-size:12px">'+item.cantidad+'</td>'
-              +'<td style="padding:6px 8px;text-align:center">'
-                +'<div style="font-weight:700;color:var(--azul);font-size:12px">'+vendido+'</div>'
-                +'<div style="background:#e0e0e0;border-radius:4px;height:4px;margin-top:3px">'
-                  +'<div style="background:var(--azul);height:4px;border-radius:4px;width:'+pct+'%"></div>'
-                +'</div>'
-              +'</td>'
-              +'<td style="padding:6px 8px;text-align:center">'
-                +'<span style="font-size:18px;font-weight:900;color:'+barColor+'">'+queda+'</span>'
-                +(queda<=0?'<div style="font-size:9px;color:#c62828">AGOTADO</div>'
-                  :queda<=2?'<div style="font-size:9px;color:#e65100">POCO</div>':'')
-              +'</td>'
-              +'</tr>';
-          }).join('')}
-        </tbody>
-      </table>
-    </div>`;
-  }
-  el.innerHTML=html;
+  const card=document.getElementById('card-stock-ruta'),el=document.getElementById('stock-ruta-contenido');
+  if(!card||!el)return;
+  const snap=await aqStockRutaRefrescar();
+  if(!snap){card.style.display='';el.textContent='No se pudo conciliar el stock en ruta. Actualiza o revisa las cargas.';return;}
+  card.style.display=snap.grupos.length?'':'none';
+  el.innerHTML=snap.grupos.map(g=>'<div style="padding:12px;border-bottom:1px solid var(--borde)"><b>'+aqIncHtml(g.nombre)+' · '+g.fecha+'</b><div style="margin-top:8px">'+Object.values(g.items).map(p=>'<div style="display:flex;justify-content:space-between;padding:6px 0"><span>'+aqIncHtml(p.nombre)+'</span><span>Salió '+p.cargado+' · Vendido/bonif. '+p.vendido+' · Queda <b>'+p.queda+'</b></span></div>').join('')+'</div></div>').join('');
 }
 
 async function renderRentabilidadMes(){

@@ -23043,5 +23043,25 @@ window.saveProd=async function(...args){
 window.clearProdForm=function(...args){const result=originalClear.apply(this,args);if(dialog?.open&&!saving)close(false);return result;};
 })();
 </script>
+<style id="aq-input-focus-global">
+input:not([type="hidden"]),textarea,select,[contenteditable="true"]{-webkit-app-region:no-drag;pointer-events:auto;user-select:text;-webkit-user-select:text}
+input:not([type="hidden"]):focus,textarea:focus,select:focus,[contenteditable="true"]:focus{outline:2px solid #3182ce;outline-offset:1px}
+input,textarea{caret-color:var(--texto,currentColor)}
+</style>
+<script id="aq-input-focus-global-js">
+(function(){
+ const selector='textarea,input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),[contenteditable="true"]';
+ function ensureFocus(e){
+   if(e.defaultPrevented||e.button!==0)return;
+   const t=e.target.closest?.(selector);
+   if(!t||t.disabled||t.readOnly||t.closest('[inert]')||!t.isConnected)return;
+   const modals=Array.from(document.querySelectorAll('dialog[open]')).filter(d=>{try{return d.matches(':modal')}catch(_){return true}});
+   if(modals.length&&!modals.some(d=>d.contains(t)))return;
+   if(document.activeElement!==t){try{t.focus({preventScroll:true});}catch(_){t.focus();}}
+ }
+ document.addEventListener('pointerdown',ensureFocus,true);
+ document.addEventListener('click',ensureFocus,false);
+})();
+</script>
 </body>
 </html>

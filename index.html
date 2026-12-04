@@ -13283,28 +13283,31 @@ let _recargaItems=[];
 async function abrirRecargar(cargaId){
   _recargaCargaId=cargaId;
   _recargaItems=[];
-  // Cargar productos disponibles
+  // Actualizar existencias antes de mostrar el catálogo
+  await aqStockRutaRefrescar();
   renderRecargaBtns();
   renderRecargaItems();
   document.getElementById('modal-recargar').style.display='flex';
 }
 function renderRecargaBtns(){
   const el=document.getElementById('recarga-prod-btns');if(!el)return;
-  el.innerHTML=(D.prods||[]).filter(p=>aqStockBodega(p)>0).map(p=>{
+  el.innerHTML=(D.prods||[]).filter(p=>p.activo!==false).map(p=>{
+    const bodega=aqStockBodega(p), disponible=Math.max(0,Math.floor(bodega??0));
+    const bloqueado=bodega===null||disponible===0;
     const inCart=_recargaItems.find(i=>i.pid===p.id);
     const cant=inCart?inCart.cant:0;
     return`<div style="border:1.5px solid ${cant>0?'var(--azul)':'#e0e0e0'};border-radius:10px;padding:8px;text-align:center;min-width:100px;background:${cant>0?'var(--azulc)':'#fff'}">
-      <div style="font-size:11px;font-weight:700">${p.nombre}</div>
-      <div style="font-size:10px;color:var(--gris)">Bodega: ${aqStockBodega(p)??'sin verificar'}</div>
+      <div style="font-size:11px;font-weight:700">${aqIncHtml(p.nombre)}</div>
+      <div style="font-size:10px;color:${bloqueado?'#c62828':'var(--gris)'};font-weight:${bloqueado?700:400}">${bodega===null?'Stock sin verificar':bloqueado?'Sin stock · Bodega: '+bodega:'Bodega: '+bodega}</div>
       <div style="display:flex;align-items:center;gap:4px;justify-content:center;margin-top:4px">
-        <button onclick="recargaCambia(${p.id},-1)" style="width:28px;height:28px;border-radius:50%;border:none;background:var(--azulm);font-size:16px;cursor:pointer">−</button>
-        <input type="number" min="0" value="${cant}" style="width:46px;text-align:center;font-size:15px;font-weight:800;border:1.5px solid #ccc;border-radius:6px;padding:2px"
+        <button ${bloqueado||cant<=0?'disabled':''} onclick="recargaCambia(${p.id},-1)" style="width:28px;height:28px;border-radius:50%;border:none;background:var(--azulm);font-size:16px;cursor:pointer">−</button>
+        <input type="number" min="0" max="${disponible}" ${bloqueado?'disabled':''} value="${cant}" style="width:46px;text-align:center;font-size:15px;font-weight:800;border:1.5px solid #ccc;border-radius:6px;padding:2px"
           oninput="recargaSetCant(${p.id},parseInt(this.value)||0)"
-          onchange="recargaSetCant(${p.id},parseInt(this.value)||0)">
-        <button onclick="recargaCambia(${p.id},1)" style="width:28px;height:28px;border-radius:50%;border:none;background:var(--azul);color:#fff;font-size:16px;cursor:pointer">+</button>
+          onchange="recargaSetCant(${p.id},parseInt(this.value)||0);renderRecargaBtns()">
+        <button ${bloqueado||cant>=disponible?'disabled':''} onclick="recargaCambia(${p.id},1)" style="width:28px;height:28px;border-radius:50%;border:none;background:var(--azul);color:#fff;font-size:16px;cursor:pointer">+</button>
       </div>
     </div>`;
-  }).join('')||'<p class="tmuted">Sin stock disponible</p>';
+  }).join('')||'<p class="tmuted">No hay productos activos</p>';
 }
 function recargaCambia(pid,delta){
   const prod=D.prods.find(p=>p.id===pid);if(!prod)return;
@@ -13315,7 +13318,8 @@ function recargaCambia(pid,delta){
   renderRecargaBtns();
 }
 function recargaSetCant(pid,val){
-  const prod=D.prods.find(p=>p.id===pid);if(!prod)return;
+  const prod=D.prods.find(p=>p.id===pid);if(!prod||prod.activo===false)return;
+  val=Math.max(0,Math.min(Math.trunc(Number(val)||0),Math.max(0,Math.floor(aqStockBodega(prod)??0))));
   const ex=_recargaItems.find(i=>i.pid===pid);
   if(val<=0){if(ex)_recargaItems.splice(_recargaItems.indexOf(ex),1);}
   else if(ex){ex.cant=val;}

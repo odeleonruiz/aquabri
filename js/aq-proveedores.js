@@ -3,6 +3,27 @@
 const ids=['fp','dp-prov','gprov']; let rows=[], loading=null, dialog, list, status;
 const el=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
 const norm=s=>String(s||'').trim().toLocaleLowerCase('es');
+let folioRequest=0;
+async function sugerirFolio(){
+ const request=++folioRequest, proveedor=document.getElementById('fp')?.value.trim(), campo=document.getElementById('fn');
+ if(!campo)return;
+ if(campo.value && campo.value!==campo.dataset.aqSugerido)return;
+ campo.value='';delete campo.dataset.aqSugerido;
+ if(!proveedor)return;
+ const prefijo=proveedor.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).map(p=>p[0]).join('').slice(0,8)||'PROV';
+ campo.placeholder='Buscando correlativo…';
+ try{
+   let max=0, offset=0;
+   for(;;){
+     const {data,error}=await sb.from('facturas_proveedores').select('numero_factura').ilike('proveedor',proveedor.replace(/[%_\\]/g,c=>'\\'+c)).ilike('numero_factura',prefijo+'-%').order('id').range(offset,offset+499);
+     if(error)throw error;
+     for(const r of data||[]){const n=String(r.numero_factura||'').toUpperCase().slice(prefijo.length+1);if(/^\d+$/.test(n)&&Number.isSafeInteger(Number(n)))max=Math.max(max,Number(n));}
+     if(!data||data.length<500)break;offset+=500;
+   }
+   if(request!==folioRequest||document.getElementById('fp')?.value.trim()!==proveedor||campo.value)return;
+   campo.value=prefijo+'-'+String(max+1).padStart(4,'0');campo.dataset.aqSugerido=campo.value;
+ }catch(e){console.warn('Correlativo interno:',e);if(request===folioRequest)campo.placeholder='Escribe una referencia manual';}
+}
 function paint(){
   for(const id of ids){const input=document.getElementById(id), select=document.getElementById('aq-prov-select-'+id);if(!input||!select)continue;
     const value=input.value;select.replaceChildren(new Option('Seleccionar proveedor',''));
@@ -48,10 +69,10 @@ function open(id){
 window.aqAbrirCatalogoProveedores=()=>open('fp');
 function init(){for(const id of ids){const input=document.getElementById(id);if(!input||document.getElementById('aq-prov-select-'+id))continue;
  const wrapper=el('div');wrapper.style.cssText='display:flex;flex-direction:column;gap:7px;align-items:stretch;margin-bottom:4px';
- const select=el('select');select.id='aq-prov-select-'+id;select.style.cssText='min-width:0;width:100%;min-height:38px';select.setAttribute('aria-label','Seleccionar proveedor registrado');select.add(new Option('Seleccionar proveedor',''));select.onchange=()=>{input.value=select.value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+ const select=el('select');select.id='aq-prov-select-'+id;select.style.cssText='min-width:0;width:100%;min-height:38px';select.setAttribute('aria-label','Seleccionar proveedor registrado');select.add(new Option('Seleccionar proveedor',''));select.onchange=()=>{input.value=select.value;input.dispatchEvent(new Event('input',{bubbles:true}));if(id==='fp')sugerirFolio();};
  select.addEventListener('focus',refresh);wrapper.append(select);
  const b=el('button','+ Nuevo proveedor');b.type='button';b.id='aq-prov-admin-'+id;b.className='btn bp';b.style.cssText='width:100%;min-height:38px;border-radius:9px;padding:9px 12px;font-size:12px;font-weight:700;justify-content:center;white-space:normal;background:#1765b8;color:#fff;border:1px solid #1765b8;';b.title='Agregar o gestionar proveedores';b.hidden=true;b.onclick=()=>open(id);if(id!=='fp')wrapper.append(b);input.before(wrapper);
- if(id==='fp'){input.style.display='none';input.removeAttribute('required');}input.placeholder='Nombre del proveedor (o seleccionar arriba)';input.addEventListener('input',()=>{if(Array.from(select.options).some(o=>o.value===input.value))select.value=input.value;else select.value='';});input.addEventListener('focus',refresh);
+ if(id==='fp'){input.style.display='none';input.removeAttribute('required');const folio=document.getElementById('fn');if(folio){folio.placeholder='Correlativo interno o factura real';folio.addEventListener('input',()=>{delete folio.dataset.aqSugerido;});const ayuda=el('small','Referencia interna sugerida; puedes editarla si recibes una factura real.');folio.after(ayuda);}}input.placeholder='Nombre del proveedor (o seleccionar arriba)';input.addEventListener('input',()=>{if(Array.from(select.options).some(o=>o.value===input.value))select.value=input.value;else select.value='';});input.addEventListener('focus',refresh);
  }
  paint();}
  let lastUser=null;function tick(){init();const uid=CU?.id||null;if(uid!==lastUser){lastUser=uid;rows=[];paint();if(uid)refresh();}}

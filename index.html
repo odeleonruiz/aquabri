@@ -1850,11 +1850,14 @@ document.addEventListener('DOMContentLoaded',()=>{
   <div id="leyenda-mapa" style="display:none;background:#fff;border:1.5px solid var(--azulm);border-radius:10px;padding:10px 14px;margin-bottom:8px">
     <div style="font-size:11px;font-weight:700;color:var(--azul);margin-bottom:6px">🎨 Colores del mapa</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;font-size:11px">
-      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#2e7d32;flex-shrink:0"></span>Verde — Compró hoy</div>
-      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#7b1fa2;flex-shrink:0"></span>Morado — Visitado sin compra hoy</div>
-      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#c62828;flex-shrink:0"></span>Rojo — No visitado hoy</div>
+      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#2e7d32;flex-shrink:0"></span>Verde — Al día / Compró hoy</div>
+      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#7b1fa2;flex-shrink:0"></span>Morado — Última visita sin compra</div>
+      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#ff9800;flex-shrink:0"></span>Naranja — Próximo a visitar</div>
+      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#e65100;flex-shrink:0"></span>Naranja oscuro — En fecha / 1-2 días atrasado</div>
+      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#c62828;flex-shrink:0"></span>Rojo — Muy atrasado</div>
+      <div style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:#f9a825;flex-shrink:0"></span>Amarillo — En ruta activa</div>
     </div>
-    <div style="font-size:10px;color:var(--gris);margin-top:6px">Los colores reflejan las compras y visitas de hoy.</div>
+    <div style="font-size:10px;color:var(--gris);margin-top:6px">El color cambia según la frecuencia de compra de cada cliente</div>
   </div>
 
   <div style="position:relative">
@@ -8454,7 +8457,10 @@ function aqEstadoCompraMapa(clienteId){
   if(compra)return 'compra';
   const visita=actual?actual.visitas.has(cid):((window._visitasHoy||{})[cid]===fecha||(D.visitas||[]).some(v=>Number(v.cliente_id)===cid&&v.fecha===fecha));
   if(visita)return 'sin_compra';
-  return null;
+  const historial=[...(D.visitas||[]),...(window._todasVisitas||[])];
+  const sinCompra=historial.filter(v=>Number(v.cliente_id)===cid&&(v.sin_compra===true||String(v.notas||'').trim().toLowerCase()==='sin compra')).reduce((f,v)=>v.fecha>f?v.fecha:f,'');
+  const ultimaCompra=(D.ventas||[]).filter(v=>Number(v.cliente_id)===cid&&v.estado==='Entregado').reduce((f,v)=>v.fecha>f?v.fecha:f,D.ultimaVentaClientes?.[cid]||'');
+  return sinCompra&&sinCompra>ultimaCompra?'sin_compra':null;
 }
 function aqGuardarAtencionMapa(visitas,ventas,paradas,fecha){
   if(fecha!==hoy())return;
@@ -8471,8 +8477,17 @@ function colorMarker(estado,exhibidor,clienteId){
   const atencion=aqEstadoCompraMapa(clienteId);
   if(atencion==='compra')return '#2e7d32';
   if(atencion==='sin_compra')return '#7b1fa2';
-  return '#c62828';
-
+  if(estado==='enRuta')return '#f9a825';
+  if(clienteId){
+    const dias=diasDesdeUltimaVenta(clienteId);
+    const frec=frecuenciaCliente(clienteId)||INTERVALO_VISITA_DIAS;
+    const diff=dias-frec;
+    if(dias===0||diff<-3)return '#2e7d32';
+    if(diff<0)return '#ff9800';
+    if(diff<=2)return '#e65100';
+    return '#c62828';
+  }
+  return exhibidor?'#e65100':'#c62828';
 }
 // Parsear fecha 'YYYY-MM-DD' como fecha LOCAL (no UTC)
 function parseFechaLocal(s){
@@ -8702,7 +8717,7 @@ function addGmMarker(c){
       const rutasOpts=['<option value="">— Sin ruta —</option>',...[...new Set(D.clientes.filter(x=>x.ruta).map(x=>x.ruta.trim()))].sort().map(r=>'<option value="'+r+'"'+(c.ruta&&normalizarRuta(c.ruta)===normalizarRuta(r)?' selected':'')+'>'+r+'</option>'),'<option value="__nueva__">✏️ Nueva...</option>'].join('');
       iw.setContent('<div class="aq-mapa-iw-content" style="min-width:180px;max-width:220px;font-family:Segoe UI,sans-serif;padding:2px 5px 2px 2px;background:#fff;color:#163047;position:relative">'
         +'<b class="aq-mapa-iw-nombre" style="font-size:13px;color:#142c48">'+c.nombre+'</b>'
-        +(aqEstadoCompraMapa(c.id)==='sin_compra'?'<div style="margin-top:5px;color:#7b1fa2;font-size:11px;font-weight:700">Visitado sin compra hoy</div>':aqEstadoCompraMapa(c.id)==='compra'?'<div style="margin-top:5px;color:#2e7d32;font-size:11px;font-weight:700">Compró hoy</div>':'')
+        +(aqEstadoCompraMapa(c.id)==='sin_compra'?'<div style="margin-top:5px;color:#7b1fa2;font-size:11px;font-weight:700">Última visita sin compra</div>':aqEstadoCompraMapa(c.id)==='compra'?'<div style="margin-top:5px;color:#2e7d32;font-size:11px;font-weight:700">Compró hoy</div>':'')
         +sg
         +'<div style="margin-top:6px;display:grid;grid-template-columns:1fr 1fr;gap:3px">'
         +'<button onclick="agregarParada('+c.id+',\''+nom+'\''+')" style="'+bs+'background:#1565c0;color:#fff;grid-column:1/-1">+ Agregar a ruta</button>'

@@ -19195,16 +19195,20 @@ function cerrarLiqPanel(){
 async function renderLiqHistorial(){
   const el=document.getElementById('liq-historial');
   if(!el)return;
-  const{data:liqs}=await sb.from('liquidaciones')
-    .select('*,empleados(nombre)')
-    .order('id',{ascending:false}).limit(10);
+  const{data:liqs,error}=await sb.from('liquidaciones')
+    .select('*')
+    .order('id',{ascending:false}).limit(30);
+  if(error){el.textContent='No se pudo cargar el historial: '+error.message;return;}
+  const empIds=[...new Set((liqs||[]).map(l=>l.empleado_id).filter(Boolean))];
+  const {data:emps}=empIds.length?await sb.from('empleados').select('id,nombre').in('id',empIds):{data:[]};
+  const empMap=new Map((emps||[]).map(e=>[Number(e.id),e.nombre]));
   if(!liqs?.length){el.innerHTML='<p class="tmuted" style="text-align:center;padding:16px">Sin liquidaciones registradas</p>';return;}
   el.innerHTML=liqs.map(l=>`
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eee;flex-wrap:wrap;gap:6px">
       <div>
-        <div style="font-weight:700;font-size:13px">${l.empleados?.nombre||'?'} — ${l.fecha}</div>
+        <div style="font-weight:700;font-size:13px">${empMap.get(Number(l.empleado_id))||'Empleado #'+l.empleado_id} — ${l.fecha}</div>
         <div style="font-size:11px;color:var(--gris)">Vendido: ${fQ(l.total_vendido)} · Efectivo: ${fQ(l.efectivo_entregado)} · Comisión: ${fQ(l.comision)}</div>
-        ${l.diferencia!==0?`<div style="font-size:11px;font-weight:600;color:${l.diferencia>0?'var(--azul)':'var(--rojo)'}">
+        ${Number(l.diferencia)!==0?`<div style="font-size:11px;font-weight:600;color:${l.diferencia>0?'var(--azul)':'var(--rojo)'}">
           ${l.diferencia>0?'Sobrante':'Faltante'}: ${fQ(Math.abs(l.diferencia))}
         </div>`:''}
       </div>

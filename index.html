@@ -14517,9 +14517,17 @@ async function renderComisionesRRHH(){
   // Traer ventas del mes
   const{data:ventas}=await sb.from('ventas').select('id,total,fecha,usuario_id,cliente_id,desc_gral,venta_items(id,precio,descuento,cant)').gte('fecha',desde).lte('fecha',hasta).neq('estado','Cancelada');
   const todasVentas=ventas||[];
-  const incExcluidos=await aqIdsIncentivados(desde||'2000-01-01',hasta||hoy());
-  // Excluir únicamente las unidades que ya devengaron incentivo especial.
-  const comBase=v=>aqBaseComisionNormal(v,incExcluidos);
+  let incExcluidos, clientesExcluidos;
+  try {
+    [incExcluidos, clientesExcluidos]=await Promise.all([
+      aqIdsIncentivados(desde||'2000-01-01',hasta||hoy()), aqClientesSinComisionEmpleado()
+    ]);
+  } catch(error) {
+    console.error('No se pudo consultar exclusiones de comisión:',error);
+    el.textContent='No se pudo verificar qué clientes no generan comisión. Actualiza e inténtalo de nuevo.';
+    return;
+  }
+  const comBase=v=>clientesExcluidos.has(Number(v.cliente_id))?0:aqBaseComisionNormal(v,incExcluidos);
 
   // Traer comisiones ya pagadas de ese mes
   const{data:pagadas}=await sb.from('pagos_comisiones').select('*').like('periodo',mes+'%');
@@ -15403,9 +15411,17 @@ async function calcComisiones(){
   if(desde)q=q.gte('fecha',desde);if(hasta)q=q.lte('fecha',hasta);
   const{data:ventas}=await q;
   const todasVentas=ventas||[];
-  const incExcluidos=await aqIdsIncentivados(desde||'2000-01-01',hasta||hoy());
-  // Excluir únicamente las unidades que ya devengaron incentivo especial.
-  const comBase=v=>aqBaseComisionNormal(v,incExcluidos);
+  let incExcluidos, clientesExcluidos;
+  try {
+    [incExcluidos, clientesExcluidos]=await Promise.all([
+      aqIdsIncentivados(desde||'2000-01-01',hasta||hoy()), aqClientesSinComisionEmpleado()
+    ]);
+  } catch(error) {
+    console.error('No se pudo consultar exclusiones de comisión:',error);
+    el.textContent='No se pudo verificar qué clientes no generan comisión. Actualiza e inténtalo de nuevo.';
+    return;
+  }
+  const comBase=v=>clientesExcluidos.has(Number(v.cliente_id))?0:aqBaseComisionNormal(v,incExcluidos);
 
   const tvGlobal=todasVentas.reduce((s,v)=>s+parseFloat(v.total||0),0);
   // Para cada comisión, buscar el usuario_id del empleado
@@ -22281,6 +22297,12 @@ async function aqConsultarMovimientos(desde,hasta){
 async function aqIdsIncentivados(desde,hasta){
  const m=await aqConsultarMovimientos(desde,hasta);
  return new Set(m.map(x=>Number(x.venta_item_id)));
+}
+async function aqClientesSinComisionEmpleado(){
+ const {data,error}=await sb.rpc('aq_clientes_sin_comision_empleados_v1',aqIncAuth());
+ if(error)throw error;
+ if(!Array.isArray(data))throw new Error('No se confirmó la lista de exclusiones');
+ return new Set(data.map(Number));
 }
 function aqBaseComisionNormal(v,especialIds){
  if(!Array.isArray(v.venta_items))return Number(v.total||0); // Histórico sin renglones

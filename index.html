@@ -18668,9 +18668,12 @@ function onCargProdChange(){
 
 // Liquidaciones de carga: no sumar el porcentaje normal sobre unidades con incentivo especial.
 let aqLiqExclusionMonto=0;
+let aqLiqTotalFacturado=0;
+function aqLiqMontoItem(i){return Math.round(Math.max(0,Number(i.precio||0)-Number(i.descuento||0))*Number(i.cant||0)*100)/100;}
 let aqLiqExclusionOK=false;
 async function aqLiqPrepararExclusion(ventasEmp,fecha,productos){
   aqLiqExclusionOK=false;aqLiqExclusionMonto=0;
+  aqLiqTotalFacturado=(ventasEmp||[]).reduce((s,v)=>s+Math.round(Number(v.total||0)*100),0)/100;
   try{
     const {data,error}=await sb.rpc('aq_items_incentivados',{
       p_token:localStorage.getItem('aqb_token')||'',p_uid:Number(CU?.id)||0,
@@ -18683,7 +18686,7 @@ async function aqLiqPrepararExclusion(ventasEmp,fecha,productos){
       if(['Cancelada','Anulado'].includes(v.estado))return;
       (v.venta_items||[]).forEach(i=>{
         if(!ps.has(Number(i.producto_id))||!ids.has(Number(i.id)))return;
-        aqLiqExclusionMonto+=Number(i.subtotal||Number(i.cant||0)*(Number(i.precio_venta)||Number(i.productos?.precio)||0));
+        aqLiqExclusionMonto+=aqLiqMontoItem(i);
       });
     });
     aqLiqExclusionOK=true;
@@ -18809,7 +18812,7 @@ async function abrirLiquidacionGrupo(ids){
       (v.venta_items||[]).forEach(vi=>{
         if(vi.producto_id===item.producto_id){
           yaVendido+=parseInt(vi.cant||0);
-          yaVendidoMonto+=parseFloat(vi.subtotal||vi.cant*(vi.precio_venta||vi.productos?.precio||0));
+          yaVendidoMonto+=aqLiqMontoItem(vi);
         }
         if((vi.bonif_prod_id||vi.producto_id)===item.producto_id)yaBonificado+=parseInt(vi.bonif_cant||0);
       });
@@ -18855,7 +18858,7 @@ async function abrirLiquidacionGrupo(ids){
             </div>
             ${items.length?`<div style="padding:5px 10px 7px">${items.map(vi=>`<div style="display:flex;justify-content:space-between;font-size:11px;padding:2px 0;border-bottom:1px solid #f0f0f0">
               <span>${vi.nombre||vi.productos?.nombre||'?'} <span style="color:var(--gris)">×${vi.cant}</span>${vi.bonif_cant>0?` <span style="color:#e65100;font-size:10px">+🎁${vi.bonif_cant}</span>`:''}</span>
-              <span style="font-weight:600">${fQ(vi.cant*(vi.precio||vi.precio_venta||0))}</span>
+              <span style="font-weight:600">${fQ(aqLiqMontoItem(vi))}</span>
             </div>`).join('')}</div>`:''}
           </div>`;
         }).join('')}`;
@@ -18904,7 +18907,7 @@ async function abrirLiquidacion(cargaId){
       (v.venta_items||[]).forEach(vi=>{
         if(vi.producto_id===item.producto_id){
           yaVendido+=parseInt(vi.cant||0);
-          yaVendidoMonto+=parseFloat(vi.subtotal||vi.cant*(vi.precio_venta||vi.productos?.precio||0));
+          yaVendidoMonto+=aqLiqMontoItem(vi);
         }
         // bonificaciones: producto que se dio de bonif en esa línea
         if((vi.bonif_prod_id||vi.producto_id)===item.producto_id){
@@ -18974,7 +18977,7 @@ async function abrirLiquidacion(cargaId){
             ${items.length?`<div style="padding:5px 10px 7px">
               ${items.map(vi=>`<div style="display:flex;justify-content:space-between;font-size:11px;padding:2px 0;border-bottom:1px solid #f0f0f0">
                 <span>${vi.nombre||vi.productos?.nombre||'?'} <span style="color:var(--gris)">×${vi.cant}</span>${vi.bonif_cant>0?` <span style="color:#e65100;font-size:10px">+🎁${vi.bonif_cant}</span>`:''}</span>
-                <span style="font-weight:600">${fQ(vi.cant*(vi.precio||vi.precio_venta||0))}</span>
+                <span style="font-weight:600">${fQ(aqLiqMontoItem(vi))}</span>
               </div>`).join('')}
             </div>`:''}
           </div>`;
@@ -19054,6 +19057,7 @@ function calcLiquidacion(){
     totalBonificaciones+=parseInt(item.ya_bonificado||0);
     totalRegresan+=parseInt(item.cantidad_regresa||0);
   });
+  totalVendido=aqLiqTotalFacturado;
   const efectivo=parseFloat(document.getElementById('liq-efectivo')?.value)||0;
   const pctComision=parseFloat(_liqCargaActual.empleados?.comision_pct)||0;
   const comision=Math.round(Math.max(0,totalVendido-aqLiqExclusionMonto)*pctComision/100*100)/100;
@@ -19118,6 +19122,7 @@ async function guardarLiquidacion(){
     // Regreso a bodega: no sumar de nuevo al total.
     // Las bonificaciones se descontaron al facturar.
   });
+  totalVendido=aqLiqTotalFacturado;
   const efectivo=parseFloat(document.getElementById('liq-efectivo').value)||0;
   const pctComision=parseFloat(_liqCargaActual.empleados?.comision_pct)||0;
   const comision=Math.round(Math.max(0,totalVendido-aqLiqExclusionMonto)*pctComision/100*100)/100;

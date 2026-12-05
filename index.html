@@ -2754,11 +2754,15 @@ document.addEventListener('DOMContentLoaded',()=>{
         </div>
       </div>
 
-      <!-- Historial liquidaciones -->
-      <div class="card" style="margin-top:12px">
+    </div>
+
+    <!-- Historial liquidaciones: independiente del panel de carga activa -->
+    <div class="card" style="margin-top:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <div class="card-title">📋 Historial de Liquidaciones</div>
-        <div id="liq-historial"></div>
+        <button type="button" class="btn bsm" onclick="renderLiqHistorial()">🔄 Actualizar historial</button>
       </div>
+      <div id="liq-historial"></div>
     </div>
 
   </div>

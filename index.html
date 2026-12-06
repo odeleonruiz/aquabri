@@ -18689,6 +18689,44 @@ function onCargProdChange(){
 // Liquidaciones de carga: no sumar el porcentaje normal sobre unidades con incentivo especial.
 let aqLiqExclusionMonto=0;
 let aqLiqTotalFacturado=0;
+let aqLiqCaja=null;
+let aqLiqUsuarioId=null;
+
+function aqLiqDesglosarCaja(filas){
+  const clases={venta:0,cobro_credito:0,otrasEntradas:0,salidas:0,apertura:0,sinClasificar:0};
+  const entradas=new Set(['venta','cobro_credito','ingreso','entrada']);
+  const salidas=new Set(['gasto','egreso','salida','pago_proveedor','retiro']);
+  for(const fila of filas){
+    const tipo=String(fila.tipo||'');
+    const cent=aqMontoCentes(fila.monto);
+    if(!cent||tipo==='cierre')continue;
+    if(tipo==='apertura'){clases.apertura+=cent;continue;}
+    const medio=aqCajaMedioDeNotas(fila.notas);
+    if(!medio||(!entradas.has(tipo)&&!salidas.has(tipo))){clases.sinClasificar++;continue;}
+    if(medio!=='efectivo')continue;
+    if(salidas.has(tipo))clases.salidas+=Math.abs(cent);
+    else if(tipo==='venta'||tipo==='cobro_credito')clases[tipo]+=cent;
+    else clases.otrasEntradas+=cent;
+  }
+  const esperado=clases.venta+clases.cobro_credito+clases.otrasEntradas+clases.apertura-clases.salidas;
+  return {...clases,esperado,valido:clases.sinClasificar===0&&esperado>=0};
+}
+async function aqLiqLeerEfectivo(carga,usuarioId){
+  if(!carga?.fecha||!Number(carga.empleado_id)||!Number(usuarioId))throw new Error('La carga no tiene fecha o usuario asignado.');
+  const ids=new Set((carga._ids||[carga.id]).map(Number));
+  const [grupos, filas]=await Promise.all([
+    aqRepLeerTodas('cargas','id',q=>q.eq('fecha',carga.fecha).eq('empleado_id',carga.empleado_id)),
+    aqRepLeerTodas('caja','id,tipo,monto,notas',q=>q.eq('fecha',carga.fecha).eq('usuario_id',usuarioId))
+  ]);
+  if(grupos.some(g=>!ids.has(Number(g.id))))throw new Error('Hay otras cargas de este vendedor en la misma fecha. Revisá el efectivo por separado para no contarlo dos veces.');
+  return aqLiqDesglosarCaja(filas);
+}
+async function aqLiqPrepararEfectivo(carga,usuarioId){
+  aqLiqUsuarioId=usuarioId;
+  aqLiqCaja=null;
+  try{aqLiqCaja=await aqLiqLeerEfectivo(carga,usuarioId);}
+  catch(e){console.warn('No se pudo verificar el efectivo a entregar',e);showNotif(e.message||'No se pudo verificar el efectivo a entregar','#c62828');}
+}
 function aqLiqMontoItem(i){return Math.round(Math.max(0,Number(i.precio||0)-Number(i.descuento||0))*Number(i.cant||0)*100)/100;}
 let aqLiqExclusionOK=false;
 async function aqLiqPrepararExclusion(ventasEmp,fecha,productos){
@@ -18824,7 +18862,7 @@ async function abrirLiquidacionGrupo(ids){
     .eq('fecha',c0.fecha).eq('estado','Entregado').order('id',{ascending:false});
   if(usuarioId)ventasQuery=ventasQuery.eq('usuario_id',usuarioId);
   const{data:ventasEmp}=await ventasQuery;
-  await aqLiqPrepararExclusion(ventasEmp,c0.fecha,cargaAgrupada.carga_items);
+  await Promise.all([aqLiqPrepararExclusion(ventasEmp,c0.fecha,cargaAgrupada.carga_items),aqLiqPrepararEfectivo(cargaAgrupada,usuarioId)]);
   showLoad(false);
   _liqItems=cargaAgrupada.carga_items.map(item=>{
     let yaVendido=0,yaVendidoMonto=0,yaBonificado=0;
@@ -18915,7 +18953,7 @@ async function abrirLiquidacion(cargaId){
     .order('id',{ascending:false});
   if(usuarioId)ventasQuery=ventasQuery.eq('usuario_id',usuarioId);
   const{data:ventasEmp}=await ventasQuery;
-  await aqLiqPrepararExclusion(ventasEmp,carga.fecha,carga.carga_items);
+  await Promise.all([aqLiqPrepararExclusion(ventasEmp,carga.fecha,carga.carga_items),aqLiqPrepararEfectivo(carga,usuarioId)]);
   showLoad(false);
   // Filtrar ventas del empleado (por usuario asignado)
   _liqItems=(carga.carga_items||[]).map(item=>{
@@ -19081,7 +19119,9 @@ function calcLiquidacion(){
   const efectivo=parseFloat(document.getElementById('liq-efectivo')?.value)||0;
   const pctComision=parseFloat(_liqCargaActual.empleados?.comision_pct)||0;
   const comision=Math.round(Math.max(0,totalVendido-aqLiqExclusionMonto)*pctComision/100*100)/100;
-  const diferencia=efectivo-totalVendido;
+  const cajaVerificada=Boolean(aqLiqCaja?.valido);
+  const esperado=cajaVerificada?aqLiqCaja.esperado/100:null;
+  const diferencia=cajaVerificada?efectivo-esperado:null;
   // Envases
   const envSalida=parseInt(document.getElementById('liq-env-salida')?.value)||0;
   const envRegreso=parseInt(document.getElementById('liq-env-regreso')?.value)||0;
@@ -19101,8 +19141,9 @@ function calcLiquidacion(){
         <div style="font-size:20px;font-weight:900;color:#ffd54f">${fQ(comision)}</div>
       </div>
       <div style="text-align:center">
-        <div style="font-size:10px;opacity:.8">Debe entregar</div>
-        <div style="font-size:20px;font-weight:900;color:#ff8a65">${fQ(totalVendido)}</div>
+        <div style="font-size:10px;opacity:.8">Efectivo a entregar</div>
+        <div style="font-size:20px;font-weight:900;color:#ff8a65">${cajaVerificada?fQ(esperado):'Por verificar'}</div>
+        ${cajaVerificada?`<div style="font-size:10px;opacity:.8">Ventas en efectivo ${fQ(aqLiqCaja.venta/100)} · Abonos en efectivo ${fQ(aqLiqCaja.cobro_credito/100)}${(aqLiqCaja.apertura||aqLiqCaja.otrasEntradas||aqLiqCaja.salidas)?` · Fondo ${fQ(aqLiqCaja.apertura/100)} · Otros ingresos ${fQ(aqLiqCaja.otrasEntradas/100)} · Salidas ${fQ(aqLiqCaja.salidas/100)}`:''}</div>`:`<div style="font-size:10px">Revisá los movimientos y medios de pago en Caja.</div>`}
       </div>
       ${totalBonificaciones>0?`<div style="text-align:center"><div style="font-size:10px;opacity:.8">Bonificaciones</div><div style="font-size:20px;font-weight:900;color:#ffcc80">🎁 ${totalBonificaciones}</div></div>`:''}
       ${totalRegresan>0?`<div style="text-align:center"><div style="font-size:10px;opacity:.8">Regresan al almacén</div><div style="font-size:20px;font-weight:900;color:#80cbc4">↩️ ${totalRegresan}</div></div>`:''}
@@ -19111,7 +19152,8 @@ function calcLiquidacion(){
   // Diferencia efectivo
   const diffEl=document.getElementById('liq-diferencia');
   if(diffEl){
-    if(Math.abs(diferencia)<0.01){diffEl.textContent='✅ Cuadra exacto';diffEl.style.background='var(--verdec)';diffEl.style.color='var(--verde)';}
+    if(!cajaVerificada){diffEl.textContent='Efectivo por verificar';diffEl.style.background='var(--azulc)';diffEl.style.color='var(--azul)';}
+    else if(Math.abs(diferencia)<0.01){diffEl.textContent='✅ Cuadra exacto';diffEl.style.background='var(--verdec)';diffEl.style.color='var(--verde)';}
     else if(diferencia>0){diffEl.textContent='⬆️ Sobrante: '+fQ(diferencia);diffEl.style.background='var(--azulc)';diffEl.style.color='var(--azul)';}
     else{diffEl.textContent='⬇️ Faltante: '+fQ(Math.abs(diferencia));diffEl.style.background='var(--rojoc)';diffEl.style.color='var(--rojo)';}
   }
@@ -19127,7 +19169,18 @@ function calcLiquidacion(){
 async function guardarLiquidacion(){
   if(!_liqCargaActual){showNotif('No hay carga seleccionada','#c62828');return;}
   if(!aqLiqExclusionOK){showNotif('No se verificaron los incentivos: no se puede guardar una liquidación con posible doble comisión.','#c62828');return;}
+  if(!aqLiqCaja?.valido){showNotif('No se pudo verificar el efectivo de esta carga. Revisá Caja antes de liquidar.','#c62828');return;}
+  const cargaAlGuardar=_liqCargaActual;
+  const cajaAnterior=aqLiqCaja;
   showLoad(true);
+  let cajaActual;
+  try{cajaActual=await aqLiqLeerEfectivo(cargaAlGuardar,aqLiqUsuarioId);}
+  catch(e){showLoad(false);showNotif(e.message||'No se pudo verificar el efectivo de esta carga.','#c62828');return;}
+  if(_liqCargaActual!==cargaAlGuardar){showLoad(false);return;}
+  aqLiqCaja=cajaActual;
+  if(!cajaActual.valido||JSON.stringify(cajaActual)!==JSON.stringify(cajaAnterior)){
+    calcLiquidacion();showLoad(false);showNotif('Cambió el efectivo de la carga. Revisá el total antes de guardar.','#e65100');return;
+  }
   let totalVendido=0;
   const promesas=[];
   // En el modelo de stock total, el sobrante ya pertenece al inventario.
@@ -19146,7 +19199,8 @@ async function guardarLiquidacion(){
   const efectivo=parseFloat(document.getElementById('liq-efectivo').value)||0;
   const pctComision=parseFloat(_liqCargaActual.empleados?.comision_pct)||0;
   const comision=Math.round(Math.max(0,totalVendido-aqLiqExclusionMonto)*pctComision/100*100)/100;
-  const diferencia=efectivo-totalVendido;
+  const esperado=aqLiqCaja.esperado/100;
+  const diferencia=Math.round((efectivo-esperado)*100)/100;
   const notas=document.getElementById('liq-notas').value;
   const empId=_liqCargaActual.empleado_id;
   // Guardar liquidación
@@ -19155,7 +19209,7 @@ async function guardarLiquidacion(){
     empleado_id:empId,
     fecha:hoy(),
     total_vendido:totalVendido,
-    total_esperado:totalVendido,
+    total_esperado:esperado,
     efectivo_entregado:efectivo,
     diferencia,
     comision,
@@ -19227,7 +19281,7 @@ async function renderLiqHistorial(){
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eee;flex-wrap:wrap;gap:6px">
       <div>
         <div style="font-weight:700;font-size:13px">${empMap.get(Number(l.empleado_id))||'Empleado #'+l.empleado_id} — ${l.fecha}</div>
-        <div style="font-size:11px;color:var(--gris)">Vendido: ${fQ(l.total_vendido)} · Efectivo: ${fQ(l.efectivo_entregado)} · Comisión: ${fQ(l.comision)}</div>
+        <div style="font-size:11px;color:var(--gris)">Vendido: ${fQ(l.total_vendido)} · Efectivo esperado: ${fQ(l.total_esperado)} · Entregado: ${fQ(l.efectivo_entregado)} · Comisión: ${fQ(l.comision)}</div>
         ${Number(l.diferencia)!==0?`<div style="font-size:11px;font-weight:600;color:${l.diferencia>0?'var(--azul)':'var(--rojo)'}">
           ${l.diferencia>0?'Sobrante':'Faltante'}: ${fQ(Math.abs(l.diferencia))}
         </div>`:''}

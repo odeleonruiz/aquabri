@@ -23082,7 +23082,7 @@ input,textarea{caret-color:var(--texto,currentColor)}
 </style>
 <script id="aq-input-focus-global-js">
 (function(){
- const selector='textarea,input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),[contenteditable="true"]';
+ const selector='textarea,input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="date"]):not([type="month"]):not([type="week"]):not([type="time"]):not([type="datetime-local"]),[contenteditable="true"]';
  function ensureFocus(e){
    if(e.defaultPrevented||e.button!==0)return;
    const t=e.target.closest?.(selector);

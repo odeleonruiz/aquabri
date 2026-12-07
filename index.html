@@ -2200,7 +2200,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       <input type="text" id="inv-buscar" placeholder="🔍 Buscar producto..." 
         style="width:100%;margin-bottom:10px;font-size:12px"
         oninput="clearTimeout(window._invT);window._invT=setTimeout(renderProds,200)">
-      <div id="prod-tbody"></div>
+      <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:12px"><input type="checkbox" id="aq-ver-archivados" onchange="renderProds()"> Mostrar productos eliminados</label><div id="prod-tbody"></div>
     </div>
   </div>
   <div id="inv-insumos" style="display:none">
@@ -4853,7 +4853,7 @@ function renderInicio(){
       ${necesarioDia>0?`<p style="font-size:11px;color:var(--naranja);margin-top:4px">💡 Necesitas vender <b>${fQ(necesarioDia)}/día</b> para alcanzar la meta</p>`:''}`;
   }else document.getElementById('ini-meta').innerHTML='<p class="tmuted">Sin meta configurada</p>';
   let al='';
-  D.prods.filter(p=>p.stock<=(p.minstock||10)).forEach(p=>{al+=`<div style="padding:3px 0;border-bottom:1px solid #fee;font-size:11px"><span class="badge br">⚠️</span> <b>${p.nombre}</b>: <b>${p.stock}</b></div>`;});
+  D.prods.filter(p=>p.activo!==false&&p.stock<=(p.minstock||10)).forEach(p=>{al+=`<div style="padding:3px 0;border-bottom:1px solid #fee;font-size:11px"><span class="badge br">⚠️</span> <b>${p.nombre}</b>: <b>${p.stock}</b></div>`;});
   D.insumos.filter(i=>i.stock<=(i.minstock||50)).forEach(i=>{al+=`<div style="padding:3px 0;font-size:11px"><span class="badge by">⚠️</span> <b>${i.nombre}</b> — ${i.stock}</div>`;});
   document.getElementById('ini-alertas').innerHTML=al||'<p class="tmuted">✅ Todo en orden</p>';
   document.getElementById('ini-creditos').innerHTML=credPend.slice(0,5).map(c=>`<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #eee;font-size:11px"><span><b>${c.clientes?.nombre||'—'}</b></span><span style="color:var(--rojo);font-weight:600">${fQ(parseFloat(c.monto||0)-parseFloat(c.pagado||0))}</span></div>`).join('')||'<p class="tmuted">Sin créditos pendientes ✅</p>';
@@ -4901,7 +4901,7 @@ function renderModoDueno(thTotal,thGanancia,tmTotal,tmGanancia,margenHoy,pend,cr
   if(parseFloat(margenHoy)<10&&thTotal>0){problemas.push(`📉 Margen muy bajo: ${margenHoy}%`);nivel=nivel==='mal'?'mal':'alerta';}
   const creditosVencidos=D.creditos.filter(c=>c.estado==='Pendiente'&&c.fecha_vencimiento&&c.fecha_vencimiento<hoy());
   if(creditosVencidos.length>0){problemas.push(`💳 ${creditosVencidos.length} crédito(s) vencido(s)`);}
-  const stockBajo=D.prods.filter(p=>p.stock<=(p.minstock||10));
+  const stockBajo=D.prods.filter(p=>p.activo!==false&&p.stock<=(p.minstock||10));
   if(stockBajo.length>0){problemas.push(`📦 ${stockBajo.length} producto(s) con stock bajo`);}
 
   
@@ -5056,7 +5056,7 @@ function renderAlertasInteligentes(thTotal,thGanancia,tmTotal,ventasHoy,credPend
   
   if(thTotal>0&&thGanancia/thTotal<0.10)alertas.push({tipo:'naranja',msg:`📉 Margen de ganancia muy bajo hoy (${(thGanancia/thTotal*100).toFixed(1)}%). Revisa descuentos y costos.`});
   
-  const sinStock=D.prods.filter(p=>p.stock===0);
+  const sinStock=D.prods.filter(p=>p.activo!==false&&p.stock===0);
   if(sinStock.length)alertas.push({tipo:'rojo',msg:`📦 ${sinStock.length} producto(s) sin stock: ${sinStock.map(p=>p.nombre).slice(0,3).join(', ')}`});
   
   const sinVisitar=D.clientes.filter(c=>diasDesdeUltimaVenta(c.id)>=INTERVALO_VISITA_DIAS&&c.lat&&c.lng);
@@ -5843,7 +5843,7 @@ async function marcarVisitadoDesdeVentas(){
 function fillVSelects(){
   const opts='<option value="">— Mostrador —</option>'+D.clientes.map(c=>`<option value="${c.id}">${c.nombre}</option>`).join('');
   ['ev-cli'].forEach(id=>{const s=document.getElementById(id);if(s)s.innerHTML=opts;});
-  document.getElementById('v-prod').innerHTML=D.prods.map(p=>`<option value="${p.id}">${p.nombre} — ${fQ(p.precio)}</option>`).join('');
+  document.getElementById('v-prod').innerHTML=D.prods.filter(p=>p.activo!==false).map(p=>`<option value="${p.id}">${p.nombre} — ${fQ(p.precio)}</option>`).join('');
   onVProd();
 }
 function onVProd(){
@@ -12185,7 +12185,7 @@ async function mostrarComprobantePagoTotal(cid,montoPagado,credsPagados,ptosAcum
 function invTab(t,el){document.querySelectorAll('#page-inventario .tabs .tab').forEach(x=>x.classList.remove('active'));el.classList.add('active');['prods','insumos','cats'].forEach(x=>document.getElementById('inv-'+x).style.display=x===t?'':'none');if(t==='insumos'){renderIns();fillInsSel();}if(t==='cats')renderCatsLista();}
 function fillCatSel(){const s=document.getElementById('pcat');if(s)s.innerHTML=D.cats.map(c=>`<option>${c}</option>`).join('');}
 function fillInsSel(){const s=document.getElementById('p-lig-sel');if(s)s.innerHTML=D.insumos.map(i=>`<option value="${i.id}">${i.nombre} (stock:${i.stock}, Q${parseFloat(i.costo).toFixed(2)})</option>`).join('');}
-function fillPbpSel(){const s=document.getElementById('pbp-sel');if(s)s.innerHTML='<option value="">— Ninguno (mismo producto) —</option>'+D.prods.map(p=>`<option value="${p.id}">${p.nombre}</option>`).join('');}
+function fillPbpSel(){const s=document.getElementById('pbp-sel');if(s)s.innerHTML='<option value="">— Ninguno (mismo producto) —</option>'+D.prods.filter(p=>p.activo!==false).map(p=>`<option value="${p.id}">${p.nombre}</option>`).join('');}
 
 function calcCostoProd(){
   const base=parseFloat(document.getElementById('pco')?.value)||0;
@@ -12288,7 +12288,7 @@ async function aqValidarTrasladoStock(items,empleado,fecha,vehiculo){
 function renderProds(){
   const el=document.getElementById('prod-tbody');if(!el)return;
   const buscar=(document.getElementById('inv-buscar')?.value||'').toLowerCase().trim();
-  let prods=D.prods;
+  let prods=D.prods.filter(p=>document.getElementById('aq-ver-archivados')?.checked?p.activo===false:p.activo!==false);
   if(buscar){
     prods=prods.filter(p=>
       p.nombre.toLowerCase().includes(buscar)||
@@ -12327,10 +12327,10 @@ function renderProds(){
         <div style="font-size:10px;color:var(--gris)">${aqStockRutaCache?'Bodega: '+aqStockBodega(p)+' · En ruta: '+(aqStockRutaCache.enRuta[p.id]||0):'Ubicaciones sin verificar'}</div>
         ${p.uds_paquete>1?`<div style="font-size:9px;color:var(--gris)">${p.stock} uds</div>`:''}
         <div style="display:flex;gap:3px;margin-top:4px">
-          ${['jefe','inventario'].includes(CU?.rol)?`<button class="btn bs bsm" title="Ingresar existencias" onclick="aqAbrirIngresoStock(${p.id})">➕ Ingresar</button>`:''}
+          ${p.activo===false?`<button class="btn bs bsm" onclick="aqRestaurarProd(${p.id})">Restaurar</button>`:`${['jefe','inventario'].includes(CU?.rol)?`<button class="btn bs bsm" title="Ingresar existencias" onclick="aqAbrirIngresoStock(${p.id})">➕ Ingresar</button>`:''}
           <button class="btn bsm" onclick="editProd(${p.id})">✏️</button>
           <button class="btn bsm" style="background:#546e7a;color:#fff" onclick="verHistorialPrecios(${p.id},'${p.nombre.replace(/'/g,'')}')">📈</button>
-          <button class="btn bd bsm" onclick="delProd(${p.id})">🗑</button>
+          <button class="btn bd bsm" title="Eliminar del catálogo" onclick="delProd(${p.id})">🗑</button>`}
         </div>
       </div>
     </div>`;
@@ -12370,7 +12370,28 @@ function aqEditProductCore(id){
   aqMostrarFotoProducto(p.id);
   renderPLigados();calcCostoProd();document.getElementById('pft').textContent='Editar Producto';
 }
-async function delProd(id){if(!confirm('¿Eliminar?'))return;await sb.from('productos').delete().eq('id',id);await loadAll();renderProds();showNotif('Eliminado','#c62828');}
+async function delProd(id){
+ if(!['jefe','inventario'].includes(CU?.rol))return showNotif('Sin autorización','#c62828');
+ const p=D.prods.find(x=>x.id===id);if(!p)return;
+ if(!confirm('¿Eliminar '+p.nombre+' del catálogo? Se conservará todo su historial.'))return;
+ try{
+ const snap=await aqStockRutaRefrescar();
+ if(!snap)throw new Error('No se pudo verificar la mercancía en ruta.');
+ if(Number(snap.enRuta[id]||0)!==0)throw new Error('Liquida las existencias en ruta antes de eliminar.');
+ const {data,error}=await sb.from('productos').update({activo:false}).eq('id',id).eq('stock',0).select('id,activo').maybeSingle();
+ if(error)throw error;
+ if(!data||data.activo!==false)throw new Error('No se pudo archivar. El producto debe tener stock total cero y permisos de edición.');
+ await loadAll();renderProds();showNotif('Producto eliminado del catálogo; historial conservado ✅');
+ }catch(e){showNotif(e.message||'No se pudo eliminar','#c62828');}
+}
+async function aqRestaurarProd(id){
+ if(!['jefe','inventario'].includes(CU?.rol))return showNotif('Sin autorización','#c62828');
+ try{
+ const {data,error}=await sb.from('productos').update({activo:true}).eq('id',id).select('id,activo').maybeSingle();
+ if(error)throw error;if(!data||data.activo!==true)throw new Error('No se pudo restaurar');
+ await loadAll();renderProds();showNotif('Producto restaurado ✅');
+ }catch(e){showNotif(e.message||'No se pudo restaurar','#c62828');}
+}
 function aqClearProductCore(){aqLimpiarFotoProducto();['pid','pn','pp','pco','pst','pmin','pop','pod','pbd','pbc'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});document.getElementById('pret').value='no';prodLigados=[];renderPLigados();document.getElementById('prod-costo-calc').style.display='none';document.getElementById('pft').textContent='Nuevo Producto';fillPbpSel();}
 
 function renderIns(){
@@ -12962,7 +12983,7 @@ async function delActCat(id){if(!confirm('¿Eliminar?'))return;await sb.from('ac
 function fillFactSel(){
   const s=document.getElementById('fi-prod');
   if(!s)return;
-  const prods=[...D.prods].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+  const prods=D.prods.filter(p=>p.activo!==false).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
   s.innerHTML=prods.map(p=>{
     const esRet=['si','sí','true','1',true,1,'Si'].includes(p.retornable);
     return`<option value="${p.id}">${esRet?'🧴 ':'📦 '}${p.nombre}</option>`;
@@ -13216,7 +13237,7 @@ function fillVehSelects(){
 function renderCargasProdBtns(){
   const el=document.getElementById('carg-prod-btns');
   if(!el)return;
-  el.innerHTML=(D.prods||[]).filter(p=>parseInt(p.stock||0)>0||true).map(p=>{
+  el.innerHTML=(D.prods||[]).filter(p=>p.activo!==false).map(p=>{
     const inCart=cargaItems.find(i=>i.pid===p.id);
     const cant=inCart?inCart.cant:0;
     return`<div style="display:flex;flex-direction:column;align-items:center;background:${cant>0?'#e3f2fd':'#f5f5f5'};border:2px solid ${cant>0?'var(--azul)':'#ddd'};border-radius:10px;padding:8px 10px;min-width:100px;gap:5px">
@@ -20335,7 +20356,7 @@ function mostrarProductosCanjeables(cli,saldo,qrId){
   const ptsProdMap={};
   (D.puntosProductos||[]).forEach(p=>{if(p.activo&&parseFloat(p.porcentaje||0)>0)ptsProdMap[p.producto_id]=p;});
   // Solo mostrar productos que el cliente puede canjear (precio <= saldo)
-  const prodsCanj=D.prods.filter(p=>ptsProdMap[p.id]&&parseFloat(p.precio||0)>0&&parseFloat(p.stock||0)>0&&parseFloat(p.precio||0)<=saldo);
+  const prodsCanj=D.prods.filter(p=>p.activo!==false&&ptsProdMap[p.id]&&parseFloat(p.precio||0)>0&&parseFloat(p.stock||0)>0&&parseFloat(p.precio||0)<=saldo);
   if(!prodsCanj.length){
     document.getElementById('canje-resultado').innerHTML=`<div style="background:#fff3e0;border-radius:10px;padding:14px;text-align:center;color:#e65100;font-weight:600">⭐ Con ${saldo.toFixed(2)} puntos aún no alcanzas para canjear ningún producto.<br><span style="font-size:11px;font-weight:400">Sigue acumulando puntos con tus compras.</span></div>`;
     return;

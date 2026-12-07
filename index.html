@@ -4485,17 +4485,18 @@ function aqFechaVentaGT(){
   return parte('year')+'-'+parte('month')+'-'+parte('day');
 }
 function aqAsegurarFechaVentaDeHoy(){
-  const fecha=aqFechaVentaGT();
+  const fecha=aqFechaVentaGT(), jefe=CU?.rol==='jefe';
   for(const id of ['v-fecha-venta','pos-fecha-venta']){
     const campo=document.getElementById(id);
     if(!campo)continue;
-    campo.value=fecha;
-    campo.min=fecha;
+    if(!jefe||!campo.value||campo.value>fecha)campo.value=fecha;
+    campo.min=jefe?'':fecha;
     campo.max=fecha;
-    campo.readOnly=true;
-    campo.title='La fecha de las ventas es siempre la fecha actual de Guatemala';
+    campo.readOnly=!jefe;
+    campo.title=jefe?'Fecha de venta (solo Jefe puede elegir días anteriores)':'Fecha actual de Guatemala';
+    campo.onchange=()=>{if(!jefe||!campo.value||campo.value>fecha)campo.value=fecha;for(const otro of ['v-fecha-venta','pos-fecha-venta']){const el=document.getElementById(otro);if(el)el.value=campo.value;}};
   }
-  return fecha;
+  return jefe?(document.getElementById('v-fecha-venta')?.value||fecha):fecha;
 }
 function hoy(){
   // Fecha de operación unificada con Supabase: zona horaria Guatemala.
@@ -6010,8 +6011,8 @@ function toggleCredito(){
 
 async function cobrar(enviarWsp=false){
   if(!cart.length){showNotif('Carrito vacío','#c62828');return;}
-  if(await aqBloquearNuevoDiaPorCierre())return;
-  aqAsegurarFechaVentaDeHoy();
+  const fechaElegida=aqAsegurarFechaVentaDeHoy();
+  if(fechaElegida===hoy()&&await aqBloquearNuevoDiaPorCierre())return;
   // Guard robusto: bloquea por timestamp, no solo por flag
   const ahora=Date.now();
   if(window._cobrando||(window._ultimoCobro&&ahora-window._ultimoCobro<4000)){
@@ -6031,7 +6032,7 @@ async function cobrar(enviarWsp=false){
   // Nunca abrir Caja automáticamente desde cobrar(): hacerlo solo en el módulo Caja.
   try{
     const fechaVentaInput=aqAsegurarFechaVentaDeHoy();
-    const saltarCaja=false; // No se salta la apertura, ni siquiera para ventas del Jefe.
+    const saltarCaja=CU?.rol==='jefe'&&fechaVentaInput<hoy(); // Supabase verifica sesión y cierre histórico.
     if(!saltarCaja){
       const {estado}=await aqEstadoCajaFacturacion();
       if(estado!=='apertura'){
@@ -6182,7 +6183,7 @@ async function cobrar(enviarWsp=false){
   if(!esCredito&&total>0&&estado==='Entregado'){
     const clienteNom=cid?D.clientes.find(c=>c.id===parseInt(cid))?.nombre||'Mostrador':'Mostrador';
     promesas.push(sb.from('caja').insert({
-      fecha:hoy(),
+      fecha:fechaVenta,
       tipo:'venta',
       monto:total,
       notas:aqCajaAnotarMedio('Venta #'+venta.id+' — '+clienteNom,medioPago),
@@ -17303,8 +17304,8 @@ function posEntregaChange(){
 
 async function posCobrar(conWhatsapp){
   if(!posCart.length){showNotif('El carrito está vacío','#c62828');return;}
-  if(await aqBloquearNuevoDiaPorCierre())return;
-  aqAsegurarFechaVentaDeHoy();
+  const fechaElegida=aqAsegurarFechaVentaDeHoy();
+  if(fechaElegida===hoy()&&await aqBloquearNuevoDiaPorCierre())return;
   const ahora2=Date.now();
   if(window._cobrando||(window._ultimoCobro&&ahora2-window._ultimoCobro<4000)){showNotif('⏳ Espera, procesando...','#e65100');return;}
   // Construir la misma estructura que cobrar() pero usando posCart

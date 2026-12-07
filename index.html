@@ -2200,7 +2200,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       <input type="text" id="inv-buscar" placeholder="🔍 Buscar producto..." 
         style="width:100%;margin-bottom:10px;font-size:12px"
         oninput="clearTimeout(window._invT);window._invT=setTimeout(renderProds,200)">
-      <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:12px"><input type="checkbox" id="aq-ver-archivados" onchange="renderProds()"> Mostrar productos eliminados</label><div id="prod-tbody"></div>
+      <div style="display:flex;justify-content:flex-end;align-items:center;margin:0 0 8px"><input type="checkbox" id="aq-ver-archivados" hidden style="display:none!important"><button type="button" id="aq-archivados-btn" class="btn bsm" style="display:inline-flex;align-items:center;gap:6px;width:auto;white-space:nowrap;padding:6px 12px;border:1px solid var(--borde);background:var(--card,#fff);color:var(--texto,#334155);border-radius:8px" onclick="const c=document.getElementById('aq-ver-archivados');c.checked=!c.checked;this.textContent=c.checked?'← Volver a productos activos':'📁 Productos eliminados';this.setAttribute('aria-pressed',String(c.checked));renderProds()" aria-pressed="false">📁 Productos eliminados</button></div><div id="prod-tbody"></div>
     </div>
   </div>
   <div id="inv-insumos" style="display:none">

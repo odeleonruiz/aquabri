@@ -12381,7 +12381,7 @@ async function delProd(id){
  const {data,error}=await sb.from('productos').update({activo:false}).eq('id',id).eq('stock',0).select('id,activo').maybeSingle();
  if(error)throw error;
  if(!data||data.activo!==false)throw new Error('No se pudo archivar. El producto debe tener stock total cero y permisos de edición.');
- await loadAll();renderProds();showNotif('Producto eliminado del catálogo; historial conservado ✅');
+ p.activo=false;cart=cart.filter(i=>Number(i.pid)!==id);posCart=posCart.filter(i=>Number(i.pid)!==id);await loadAll();renderProds();deskRenderGrid();posRenderGrid();showNotif('Producto eliminado del catálogo; historial conservado ✅');
  }catch(e){showNotif(e.message||'No se pudo eliminar','#c62828');}
 }
 async function aqRestaurarProd(id){
@@ -12389,7 +12389,7 @@ async function aqRestaurarProd(id){
  try{
  const {data,error}=await sb.from('productos').update({activo:true}).eq('id',id).select('id,activo').maybeSingle();
  if(error)throw error;if(!data||data.activo!==true)throw new Error('No se pudo restaurar');
- await loadAll();renderProds();showNotif('Producto restaurado ✅');
+ await loadAll();renderProds();deskRenderGrid();posRenderGrid();showNotif('Producto restaurado ✅');
  }catch(e){showNotif(e.message||'No se pudo restaurar','#c62828');}
 }
 function aqClearProductCore(){aqLimpiarFotoProducto();['pid','pn','pp','pco','pst','pmin','pop','pod','pbd','pbc'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});document.getElementById('pret').value='no';prodLigados=[];renderPLigados();document.getElementById('prod-costo-calc').style.display='none';document.getElementById('pft').textContent='Nuevo Producto';fillPbpSel();}
@@ -17199,7 +17199,7 @@ let posCart=[];
 let posCatActiva='';
 let posBusqueda='';
 async function posTapProd(pid){
-  const prod=(D.prods||[]).find(p=>String(p.id)===String(pid));if(!prod)return;
+  const prod=(D.prods||[]).find(p=>String(p.id)===String(pid)&&p.activo!==false);if(!prod)return;
   if(!(await aqEsperarPrecioHabitual(prod,'pos')))return;
   // Los productos normales se agregan directamente. El modal es exclusivo de promociones.
   if(!!aqOfertaInfo(prod)||!!prod.bonif_desc)posAbrirModalConfig(prod);
@@ -17466,7 +17466,7 @@ function deskRenderGrid(){
   if(!el)return;
   var q=(window._deskQ||'').toLowerCase();
   // Usar requestAnimationFrame para no bloquear UI
-  var cacheKey=q+'|'+(deskCatActiva||'')+'|'+cart.map(i=>i.pid+':'+i.cant).join(',');
+  var cacheKey=q+'|'+(deskCatActiva||'')+'|'+(D.prods||[]).map(p=>[p.id,p.activo,p.stock,p.precio,p.nombre,p.categoria].join(':')).join(';')+'|'+cart.map(i=>i.pid+':'+i.cant).join(',');
   if(el._cacheKey===cacheKey)return;
   el._cacheKey=cacheKey;
   var prods=(D.prods||[]).filter(function(p){return p.activo!==false;});
@@ -17496,7 +17496,7 @@ function deskRenderGrid(){
 }
 
 async function deskTapProd(pid){
- const prod=(D.prods||[]).find(p=>String(p.id)===String(pid));if(!prod)return;
+ const prod=(D.prods||[]).find(p=>String(p.id)===String(pid)&&p.activo!==false);if(!prod)return;
  if(!(await aqEsperarPrecioHabitual(prod,'venta')))return;
  if(!!aqOfertaInfo(prod)||!!prod.bonif_desc)abrirModalConfigProd(prod,'venta');
  else aqAgregarProductoNormal(prod,'venta');
@@ -17758,7 +17758,7 @@ function posFiltrar(q) {
 function posRenderGrid() {
   var el = document.getElementById('pos-grid');
   if (!el) return;
-  var cacheKey2=(posBusqueda||'')+'|'+(posCatActiva||'')+'|'+(D.prods||[]).map(p=>p.id+':'+p.stock+':'+p.precio+':'+p.nombre+':'+(aqFotoVersiones[p.id]||'')).join(';')+'|'+posCart.map(i=>i.pid+':'+i.cant).join(',');
+  var cacheKey2=(posBusqueda||'')+'|'+(posCatActiva||'')+'|'+(D.prods||[]).map(p=>p.id+':'+p.activo+':'+p.stock+':'+p.precio+':'+p.nombre+':'+(aqFotoVersiones[p.id]||'')).join(';')+'|'+posCart.map(i=>i.pid+':'+i.cant).join(',');
   if(el._cacheKey2===cacheKey2)return;
   el._cacheKey2=cacheKey2;
   var prods = (D.prods || []).filter(function(p){ return p.activo !== false; });

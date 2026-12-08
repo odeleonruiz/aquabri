@@ -2136,15 +2136,17 @@ document.addEventListener('DOMContentLoaded',()=>{
     <div id="aq-produccion-inv-mount"></div>
     <section id="aq-produccion-garrafones" class="card" hidden aria-labelledby="aq-produccion-titulo" style="padding:clamp(16px,4vw,28px);margin-bottom:14px;border:2px solid var(--azulm);background:var(--card)">
       <div style="font-size:12px;font-weight:800;color:var(--azul2)">PRODUCCIÓN · BODEGA</div>
-      <h2 id="aq-produccion-titulo" style="font-size:clamp(23px,5vw,34px);margin:5px 0">Garrafones llenos</h2>
-      <p style="margin-bottom:14px">Sumá a bodega solo lo que acabás de llenar.</p>
-      <button type="button" class="btn bp" style="min-height:48px;width:min(100%,340px);font-weight:800;font-size:17px" onclick="aqAbrirProduccionGarrafones()">Registrar garrafones</button>
+      <h2 id="aq-produccion-titulo" style="font-size:clamp(23px,5vw,34px);margin:5px 0">Producción de bodega</h2>
+      <p style="margin-bottom:14px">Sumá a bodega solo lo que acabás de producir. El hielo comprado entra por factura.</p>
+      <button type="button" class="btn bp" style="min-height:48px;width:min(100%,340px);font-weight:800;font-size:17px" onclick="aqAbrirProduccionGarrafones()">Registrar garrafones o hielo</button>
       <dialog id="aq-produccion-pop" aria-labelledby="aq-produccion-pop-titulo" oncancel="if(this.querySelector('[data-aq-guardar]').disabled)event.preventDefault()" style="position:fixed;inset:0;margin:auto;border:1px solid var(--borde);border-radius:16px;padding:20px;width:min(440px,calc(100% - 26px));max-height:calc(100dvh - 36px);overflow:auto;background:var(--card);color:var(--texto)">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px">
-          <h3 id="aq-produccion-pop-titulo" style="font-size:22px">Garrafones llenos</h3>
+          <h3 id="aq-produccion-pop-titulo" style="font-size:22px">Registrar producción</h3>
           <button type="button" class="btn" aria-label="Cerrar" onclick="aqCerrarProduccionGarrafones()" style="min-height:44px;min-width:44px">✕</button>
         </div>
         <form onsubmit="event.preventDefault();aqGuardarGarrafonesLlenos()">
+          <label for="aq-produccion-producto" style="display:block;font-weight:700;margin-bottom:6px">¿Qué produjiste?</label>
+          <select id="aq-produccion-producto" style="width:100%;min-height:46px;margin-bottom:12px"><option value="3">Garrafones llenos</option><option value="5">Bolsas de hielo de 5 lb</option><option value="6">Bolsas de hielo de 25 lb</option></select>
           <label for="aq-produccion-cantidad" style="display:block;font-weight:700;margin-bottom:8px">Cantidad nueva</label>
           <div style="display:grid;grid-template-columns:60px minmax(0,1fr) 60px;gap:8px">
             <button type="button" class="btn" aria-label="Quitar uno de la cantidad" style="min-height:58px;font-size:27px" onclick="aqPasoProduccionGarrafones(-1)">−</button>
@@ -2160,7 +2162,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 </style>
     </section>
     <section id="aq-produccion-config" class="card" hidden style="margin-bottom:14px">
-      <h3 class="card-title">Tarjeta de garrafones llenos</h3>
+      <h3 class="card-title">Tarjeta de producción: garrafones y hielo</h3>
       <label for="aq-produccion-persona" style="display:block;margin-bottom:7px">Elegí qué usuario verá la tarjeta. Si no tiene Inventario, la verá en Inicio.</label>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <select id="aq-produccion-persona" style="flex:1 1 190px"><option value="">No mostrar la tarjeta</option></select>
@@ -23280,7 +23282,7 @@ function aqMostrarTarjetaGarrafones(){
  conf.hidden=CU?.rol!=='jefe';
  if(!card.hidden){
    const op=aqProduccionPendiente(uid), input=card.querySelector('input'), b=card.querySelector('[data-aq-guardar]');
-   if(op&&!b.disabled){input.value=op.cantidad;input.readOnly=true;b.textContent='Confirmar ingreso pendiente';}
+   if(op&&!b.disabled){input.value=op.cantidad;input.readOnly=true;const sel=card.querySelector('select');sel.value=String(op.producto??3);sel.disabled=true;b.textContent='Confirmar ingreso pendiente';}
  }
  if(!conf.hidden){
    const box=conf.querySelector('select'), personas=(D.usuarios||[]).slice().sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
@@ -23310,25 +23312,28 @@ async function aqGuardarEncargadoProduccion(){
 async function aqGuardarGarrafonesLlenos(){
  const uid=Number(CU?.id)||0;
  if(!uid||uid!==Number(D.cfg?.produccion_garrafones_usuario_id))return;
- const card=document.getElementById('aq-produccion-garrafones'), input=card.querySelector('input'), b=card.querySelector('[data-aq-guardar]'), msg=card.querySelector('[role=status]');
+ const card=document.getElementById('aq-produccion-garrafones'), input=card.querySelector('input'), sel=card.querySelector('select'), b=card.querySelector('[data-aq-guardar]'), msg=card.querySelector('[role=status]');
  if(b.disabled)return;
- if(!(D.prods||[]).some(x=>Number(x.id)===3&&x.activo!==false)){msg.textContent='Garrafón de Agua no está disponible. Avisale al jefe.';return;}
  let op=aqProduccionPendiente(uid)||input._aqPendiente;
+ const pid=Number(op?(op.producto??3):sel.value);
+ const producto=(D.prods||[]).find(x=>Number(x.id)===pid&&x.activo!==false);
+ if(![3,5,6].includes(pid)||!producto){msg.textContent='Este producto no está disponible. Avisale al jefe.';return;}
  if(!op){
    const cantidad=Number(input.value);
    if(!Number.isSafeInteger(cantidad)||cantidad<1||cantidad>100000){msg.textContent='Ingresá una cantidad entera mayor que cero.';return;}
-   op={cantidad,nonce:crypto.randomUUID()};
+   op={cantidad,producto:pid,nonce:crypto.randomUUID()};
    input._aqPendiente=op;
    try{sessionStorage.setItem('aq_prod_garra_'+uid,JSON.stringify(op));}catch(_){}
  }
- b.disabled=true;input.readOnly=true;b.textContent='Guardando…';msg.textContent='';
+ b.disabled=true;input.readOnly=true;sel.disabled=true;b.textContent='Guardando…';msg.textContent='';
  try{
-   const {data,error}=await sb.rpc('aq_ingresar_existencias',{p_producto:3,p_cantidad:op.cantidad,p_motivo:'Producción propia',p_nonce:op.nonce});
+   const {data,error}=await sb.rpc('aq_ingresar_existencias',{p_producto:pid,p_cantidad:op.cantidad,p_motivo:'Producción propia',p_nonce:op.nonce});
    if(error||!Number.isInteger(data?.stock))throw new Error(error?.message||'Sin confirmación.');
    delete input._aqPendiente;
    try{sessionStorage.removeItem('aq_prod_garra_'+uid);}catch(_){}
-   input.value='';input.readOnly=false;b.textContent='Registrar en bodega';
-   msg.textContent='Ingreso confirmado: +'+op.cantidad+(op.cantidad===1?' garrafón.':' garrafones.');
+   input.value='';input.readOnly=false;sel.disabled=false;b.textContent='Registrar en bodega';
+   const unidad=pid===3?(op.cantidad===1?' garrafón':' garrafones'):(op.cantidad===1?' bolsa de hielo':' bolsas de hielo')+(pid===5?' de 5 lb':' de 25 lb');
+   msg.textContent='Ingreso confirmado: +'+op.cantidad+unidad+'.';
    try{await loadAll();await aqStockRutaRefrescar();renderProds();}catch(_){}
  }catch(_){msg.textContent='No se confirmó. Reintentá la misma cantidad con «Confirmar ingreso pendiente».';b.textContent='Confirmar ingreso pendiente';}
  finally{b.disabled=false;}

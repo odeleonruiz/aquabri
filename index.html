@@ -930,6 +930,7 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
 
 <!-- ===== INICIO ===== -->
 <div class="page active" id="page-inicio">
+  <div id="aq-produccion-inicio-mount"></div>
   <div class="wb"><h1 id="wb-name">Bienvenido</h1><p id="wb-fecha"></p></div>
 
   <!-- MODO DUEÑO: Resumen inteligente -->
@@ -2132,6 +2133,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     <div class="tab" onclick="invTab('cats',this)">🏷️ Categorías</div>
   </div>
   <div id="inv-prods">
+    <div id="aq-produccion-inv-mount"></div>
     <section id="aq-produccion-garrafones" class="card" hidden aria-labelledby="aq-produccion-titulo" style="padding:clamp(16px,4vw,28px);margin-bottom:14px;border:2px solid var(--azulm);background:var(--card)">
       <div style="font-size:12px;font-weight:800;color:var(--azul2)">PRODUCCIÓN · BODEGA</div>
       <h2 id="aq-produccion-titulo" style="font-size:clamp(23px,5vw,34px);margin:5px 0">Garrafones llenos</h2>
@@ -2153,11 +2155,13 @@ document.addEventListener('DOMContentLoaded',()=>{
         </form>
         <p role="status" aria-live="polite" style="min-height:21px;margin-top:9px;font-weight:700"></p>
       </dialog>
-      <style>#aq-produccion-pop::backdrop{background:#0b1f32a8}</style>
+      <style>#aq-produccion-pop::backdrop{background:#0b1f32a8}
+#inv-prods.aq-solo-produccion :is(.aq-form-catalogo-producto,button[onclick^="editProd("],button[onclick^="delProd("],button[onclick^="aqRestaurarProd("],button[onclick^="aqAbrirIngresoStock("]){display:none!important}
+</style>
     </section>
     <section id="aq-produccion-config" class="card" hidden style="margin-bottom:14px">
       <h3 class="card-title">Tarjeta de garrafones llenos</h3>
-      <label for="aq-produccion-persona" style="display:block;margin-bottom:7px">Elegí qué usuario de Inventario la ve al entrar.</label>
+      <label for="aq-produccion-persona" style="display:block;margin-bottom:7px">Elegí qué usuario verá la tarjeta. Si no tiene Inventario, la verá en Inicio.</label>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <select id="aq-produccion-persona" style="flex:1 1 190px"><option value="">No mostrar la tarjeta</option></select>
         <button type="button" class="btn bp" onclick="aqGuardarEncargadoProduccion()">Guardar encargado</button>
@@ -2165,7 +2169,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       <p role="status" aria-live="polite" style="margin-top:7px"></p>
     </section>
     <div class="g2">
-      <div class="card">
+      <div class="card aq-form-catalogo-producto">
         <div class="card-title" id="pft">Nuevo Producto</div>
         <div class="gf">
           <div class="fg"><label>Nombre *</label><input id="pn"></div>
@@ -4747,6 +4751,7 @@ async function aqActualizarCuadreCompleto(fecha){
 }
 
 function renderInicio(){
+  if(typeof aqMostrarTarjetaGarrafones==='function')aqMostrarTarjetaGarrafones();
   if(!D.ventas||!D.prods||!D.creditos)return; // datos no cargados aún
   const esVendedor=CU&&!SOLO_JEFE.includes(CU.rol)&&CU.rol!=='reportes';
   const hoyStr=hoy();
@@ -12375,6 +12380,7 @@ function renderProds(){
 }
 let aqIngresoStockNonce=null;
 function aqAbrirIngresoStock(pid){
+ if(typeof aqCatalogoSoloProduccion==='function'&&aqCatalogoSoloProduccion())return;
  if(!['jefe','inventario'].includes(CU?.rol))return;
  const p=D.prods.find(x=>x.id===pid);if(!p)return;
  document.getElementById('aq-ingreso-stock-modal')?.remove();
@@ -23261,18 +23267,23 @@ function aqProduccionPendiente(id){
    return o&&typeof o.nonce==='string'&&Number.isSafeInteger(o.cantidad)&&o.cantidad>0?o:null;
  }catch(_){return null;}
 }
+function aqCatalogoSoloProduccion(){return Number(CU?.id)>0&&Number(CU.id)===Number(D.cfg?.produccion_solo_registro_usuario_id);}
 function aqMostrarTarjetaGarrafones(){
+ document.getElementById('inv-prods')?.classList.toggle('aq-solo-produccion',aqCatalogoSoloProduccion());
  const card=document.getElementById('aq-produccion-garrafones'), conf=document.getElementById('aq-produccion-config');
  if(!card||!conf)return;
  const uid=Number(CU?.id)||0, enc=Number(D.cfg?.produccion_garrafones_usuario_id)||0;
- card.hidden=!(uid>0&&CU?.rol==='inventario'&&uid===enc);
+ const tieneInventario=(PERMS[CU?.rol]||[]).includes('inventario');
+ const mount=document.getElementById(tieneInventario?'aq-produccion-inv-mount':'aq-produccion-inicio-mount');
+ if(mount&&card.parentElement!==mount)mount.appendChild(card);
+ card.hidden=!(uid>0&&uid===enc);
  conf.hidden=CU?.rol!=='jefe';
  if(!card.hidden){
    const op=aqProduccionPendiente(uid), input=card.querySelector('input'), b=card.querySelector('[data-aq-guardar]');
    if(op&&!b.disabled){input.value=op.cantidad;input.readOnly=true;b.textContent='Confirmar ingreso pendiente';}
  }
  if(!conf.hidden){
-   const box=conf.querySelector('select'), personas=(D.usuarios||[]).filter(u=>u.rol==='inventario');
+   const box=conf.querySelector('select'), personas=(D.usuarios||[]).slice().sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
    const clave=JSON.stringify([enc,personas.map(u=>[u.id,u.nombre])]);
    if(box.dataset.options!==clave){
      box.replaceChildren(new Option('No mostrar la tarjeta',''),...personas.map(u=>new Option(u.nombre,String(u.id))));
@@ -23286,19 +23297,19 @@ async function aqGuardarEncargadoProduccion(){
  const area=document.getElementById('aq-produccion-config'), box=area.querySelector('select'), b=area.querySelector('button'), msg=area.querySelector('[role=status]');
  if(b.disabled)return;
  const uid=box.value?Number(box.value):null;
- if(uid!==null&&!(D.usuarios||[]).some(u=>Number(u.id)===uid&&u.rol==='inventario'))return;
+ if(uid!==null&&!(D.usuarios||[]).some(u=>Number(u.id)===uid))return;
  box.disabled=b.disabled=true;
  try{
    const {data,error}=await sb.from('config').update({produccion_garrafones_usuario_id:uid}).eq('id',Number(D.cfg?.id)||1).select('produccion_garrafones_usuario_id').single();
    if(error||!data||data.produccion_garrafones_usuario_id!==uid)throw new Error(error?.message||'No se confirmó el cambio.');
    D.cfg.produccion_garrafones_usuario_id=uid;aqMostrarTarjetaGarrafones();
-   msg.textContent=uid===null?'Tarjeta desactivada.':'Encargado guardado. Verá la tarjeta al actualizar Aquabri.';
+   msg.textContent=uid===null?'Tarjeta desactivada.':'Encargado guardado. La tarjeta aparecerá en Inventario o Inicio al actualizar Aquabri.';
  }catch(e){msg.textContent=e.message||'No se pudo guardar el encargado.';}
  finally{box.disabled=b.disabled=false;}
 }
 async function aqGuardarGarrafonesLlenos(){
  const uid=Number(CU?.id)||0;
- if(CU?.rol!=='inventario'||uid!==Number(D.cfg?.produccion_garrafones_usuario_id))return;
+ if(!uid||uid!==Number(D.cfg?.produccion_garrafones_usuario_id))return;
  const card=document.getElementById('aq-produccion-garrafones'), input=card.querySelector('input'), b=card.querySelector('[data-aq-guardar]'), msg=card.querySelector('[role=status]');
  if(b.disabled)return;
  if(!(D.prods||[]).some(x=>Number(x.id)===3&&x.activo!==false)){msg.textContent='Garrafón de Agua no está disponible. Avisale al jefe.';return;}

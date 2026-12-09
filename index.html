@@ -6141,7 +6141,7 @@ async function cobrar(enviarWsp=false){
     entrega:entTexto,notas:notasVenta,estado,
     bonificaciones:bonifs||null,usuario_id:CU?.id||null,
     nombre_mostrador:nombreLibre||null,
-    envases_llevan:envasesLlevan,envases_devuelven:envasesDevueltos};
+    envases_llevan:envasesLlevan,envases_devuelven:envasesDevueltos,aq_stock_atomico:'v1'};
   if(!window._aqCobroNonce){
     window._aqCobroNonce=(typeof crypto!=='undefined'&&crypto.randomUUID)
       ?crypto.randomUUID():String(Date.now())+'-'+Math.random().toString(36).slice(2);
@@ -6184,15 +6184,17 @@ async function cobrar(enviarWsp=false){
   // El detalle ya fue confirmado; a partir de aquí registrar movimientos accesorios.
   const promesas=[];
 
-  // 2. Actualizar stock de cada producto
+  // 2. El servidor aplica el stock en la misma transacción; se conservan los movimientos de insumos.
   for(const item of cart){
     const prod=D.prods.find(p=>p.id===item.pid);
     if(prod){
       const bonifExtra=(!item.bonifProdId&&item.bonifCant>0)?parseInt(item.bonifCant):0;
       const totalDescontar=parseInt(item.cant)+bonifExtra;
-      const nuevoStock=parseInt(prod.stock||0)-totalDescontar; // permite negativo
-      prod.stock=nuevoStock; // actualizar local inmediatamente
-      promesas.push(sb.from('productos').update({stock:nuevoStock}).eq('id',prod.id));
+      if(venta.aq_stock_aplicado!==true){ // Compatibilidad con instalaciones sin la migración.
+        const nuevoStock=parseInt(prod.stock||0)-totalDescontar;
+        prod.stock=nuevoStock;
+        promesas.push(sb.from('productos').update({stock:nuevoStock}).eq('id',prod.id));
+      }
       // Insumos ligados
       for(const l of(prod.ligados||[])){
         const ins=D.insumos.find(x=>x.id===l.insumo_id);
@@ -6203,7 +6205,7 @@ async function cobrar(enviarWsp=false){
         }
       }
       // Bonif producto diferente
-      if(item.bonifProdId&&item.bonifCant>0){
+      if(venta.aq_stock_aplicado!==true&&item.bonifProdId&&item.bonifCant>0){
         const bp=D.prods.find(p=>p.id===item.bonifProdId);
         if(bp){
           const ns=parseInt(bp.stock||0)-parseInt(item.bonifCant);

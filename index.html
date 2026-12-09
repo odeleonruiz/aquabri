@@ -11964,11 +11964,54 @@ async function editarVentaDesdeCredito(ventaId){
 
 async function delCred(id){if(!confirm('¿Eliminar?'))return;await sb.from('creditos').delete().eq('id',id);await loadLight();renderCreditos();}
 async function saveDeudaProv(){const m=parseFloat(document.getElementById('dp-monto').value)||0;if(!m)return;await sb.from('deudas_proveedores').insert({proveedor:document.getElementById('dp-prov').value,concepto:document.getElementById('dp-conc').value,monto:m,pagado:0,fecha:document.getElementById('dp-fecha').value,fecha_vencimiento:document.getElementById('dp-vence').value||null,estado:'Pendiente',notas:document.getElementById('dp-notas').value});await loadAll();renderDeudas();showNotif('Deuda registrada');}
+function aqFacturaVinculadaDeuda(deuda){
+  const m=/^Factura\s*#\s*(\d+)\s*$/i.exec(String(deuda?.concepto||'').trim());
+  const id=m?Number(m[1]):0;
+  return Number.isSafeInteger(id)&&id>0?id:null;
+}
+async function aqVerDetalleFacturaDeuda(deudaId){
+  const deuda=D.deudasProv.find(d=>Number(d.id)===Number(deudaId));
+  const fid=aqFacturaVinculadaDeuda(deuda);
+  if(!fid)return;
+  const previo=document.getElementById('aq-deuda-factura-detalle');
+  if(previo)previo.remove();
+  const dialogo=document.createElement('dialog');
+  dialogo.id='aq-deuda-factura-detalle';
+  dialogo.setAttribute('aria-labelledby','aq-deuda-factura-titulo');
+  dialogo.style.cssText='box-sizing:border-box;width:min(94vw,620px);max-height:85vh;overflow:auto;border:1px solid var(--borde,#ddd);border-radius:14px;background:var(--card,var(--fondo,#fff));color:var(--texto,#222);padding:16px';
+  dialogo.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><strong id="aq-deuda-factura-titulo">Detalle de factura</strong><button type="button" class="btn bsm">Cerrar</button></div><p data-sub></p><div data-cuerpo role="status">Cargando productos…</div>';
+  dialogo.querySelector('button').onclick=()=>dialogo.close();
+  dialogo.addEventListener('close',()=>dialogo.remove(),{once:true});
+  document.body.appendChild(dialogo);
+  dialogo.showModal();
+  const titulo=dialogo.querySelector('strong'), sub=dialogo.querySelector('[data-sub]'), zona=dialogo.querySelector('[data-cuerpo]');
+  titulo.textContent='Factura #'+fid;
+  sub.textContent=deuda.proveedor||'';
+  try{
+    const [cab,lineas]=await Promise.all([
+      sb.from('facturas_proveedores').select('numero_factura,proveedor,fecha,total').eq('id',fid).maybeSingle(),
+      sb.from('factura_items').select('nombre_producto,cantidad,costo_unit,subtotal').eq('factura_id',fid).order('id')
+    ]);
+    if(!dialogo.isConnected)return;
+    if(cab.error||lineas.error)throw (cab.error||lineas.error);
+    if(!cab.data){zona.textContent='No se pudo consultar esta factura.';return;}
+    const f=cab.data;
+    titulo.textContent=f.numero_factura?'Factura '+f.numero_factura:'Factura #'+fid;
+    sub.textContent=[f.proveedor,f.fecha?.split('-').reverse().join('/'),'Total '+fQ(f.total)].filter(Boolean).join(' · ');
+    zona.innerHTML=aqDetalleLineasFactura(lineas.data||[]);
+  }catch(e){
+    if(dialogo.isConnected)zona.textContent='No se pudo cargar el detalle. Cerrá y volvé a intentar.';
+  }
+}
+function aqDetalleLineasFactura(items){
+  if(!items.length)return '<p>No hay productos registrados o visibles en esta factura.</p>';
+  return '<div style="overflow-x:auto"><table style="width:100%"><thead><tr><th>Producto</th><th>Cantidad</th><th>Costo unitario</th><th>Subtotal</th></tr></thead><tbody>'+items.map(i=>'<tr><td>'+aqEsc(i.nombre_producto||'Producto')+'</td><td>'+aqEsc(i.cantidad??'—')+'</td><td>'+fQ(i.costo_unit)+'</td><td>'+fQ(i.subtotal)+'</td></tr>').join('')+'</tbody></table></div>';
+}
 function renderDeudas(){
   const today=hoy();
   const fechaRegistro=fecha=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fecha||''));return m?m[3]+'/'+m[2]+'/'+m[1]:'—';};
   const verPagadas=!!document.getElementById('aq-deuda-ver-pagadas')?.checked;
-  document.getElementById('dp-tbody').innerHTML=D.deudasProv.filter(d=>verPagadas||aqDeudaProveedorPendiente(d)).map(d=>{const saldo=parseFloat(d.monto||0)-parseFloat(d.pagado||0);const vencido=d.fecha_vencimiento&&d.fecha_vencimiento<today&&saldo>0;return`<tr><td>${d.id}</td><td>${d.proveedor}</td><td>${d.concepto||'—'}</td><td style="white-space:nowrap">${fechaRegistro(d.fecha)}</td><td>${fQ(d.monto)}</td><td>${fQ(d.pagado)}</td><td style="color:${saldo>0?'var(--rojo)':'var(--verde)'};font-weight:600">${fQ(saldo)}</td><td>${d.fecha_vencimiento||'—'}</td><td>${sBadge(vencido?'Vencido':d.estado)}</td><td style="display:flex;gap:3px">${saldo>0?`<button class="btn bs bsm" onclick="openPago(${d.id},'deuda')">💰</button>`:''}<button class="btn bd bsm" onclick="delDeuda(${d.id})">🗑</button></td></tr>`;}).join('')||'<tr><td colspan="10" class="tmuted" style="text-align:center;padding:12px">Sin deudas</td></tr>';
+  document.getElementById('dp-tbody').innerHTML=D.deudasProv.filter(d=>verPagadas||aqDeudaProveedorPendiente(d)).map(d=>{const saldo=parseFloat(d.monto||0)-parseFloat(d.pagado||0);const vencido=d.fecha_vencimiento&&d.fecha_vencimiento<today&&saldo>0;return`<tr><td>${d.id}</td><td>${d.proveedor}</td><td>${aqEsc(d.concepto||'—')}${aqFacturaVinculadaDeuda(d)?` <button type="button" class="btn bsm" onclick="aqVerDetalleFacturaDeuda(${Number(d.id)})">Ver detalle</button>`:''}</td><td style="white-space:nowrap">${fechaRegistro(d.fecha)}</td><td>${fQ(d.monto)}</td><td>${fQ(d.pagado)}</td><td style="color:${saldo>0?'var(--rojo)':'var(--verde)'};font-weight:600">${fQ(saldo)}</td><td>${d.fecha_vencimiento||'—'}</td><td>${sBadge(vencido?'Vencido':d.estado)}</td><td style="display:flex;gap:3px">${saldo>0?`<button class="btn bs bsm" onclick="openPago(${d.id},'deuda')">💰</button>`:''}<button class="btn bd bsm" onclick="delDeuda(${d.id})">🗑</button></td></tr>`;}).join('')||'<tr><td colspan="10" class="tmuted" style="text-align:center;padding:12px">Sin deudas</td></tr>';
   document.getElementById('deuda-resumen').innerHTML=`<div class="ms"><div class="mv" style="color:var(--rojo)">${fQ(D.deudasProv.reduce((s,d)=>s+(parseFloat(d.monto||0)-parseFloat(d.pagado||0)),0))}</div><div class="ml">Total por pagar</div></div>`;
 }
 async function delDeuda(id){if(!confirm('¿Eliminar?'))return;await sb.from('deudas_proveedores').delete().eq('id',id);await loadAll();renderDeudas();}

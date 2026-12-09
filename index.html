@@ -1703,7 +1703,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       </div>
       <div class="card"><div class="card-title">Resumen</div><div id="deuda-resumen"></div></div>
     </div>
-    <div class="card"><div class="tbl-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table><thead><tr><th>#</th><th>Proveedor</th><th>Concepto</th><th>Monto</th><th>Pagado</th><th>Saldo</th><th>Vence</th><th>Estado</th><th>Acc.</th></tr></thead><tbody id="dp-tbody"></tbody></table></div></div>
+    <div class="card"><label style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><input type="checkbox" id="aq-deuda-ver-pagadas" onchange="renderDeudas()"> Mostrar historial pagado</label><div class="tbl-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table><thead><tr><th>#</th><th>Proveedor</th><th>Concepto</th><th>Monto</th><th>Pagado</th><th>Saldo</th><th>Vence</th><th>Estado</th><th>Acc.</th></tr></thead><tbody id="dp-tbody"></tbody></table></div></div>
   </div>
 
   <!-- Por Proveedor -->
@@ -1713,6 +1713,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         <div class="card-title" style="margin:0">🏢 Saldo por Proveedor</div>
         <button class="btn bt bsm" onclick="renderPorProveedor()">🔄 Actualizar</button>
       </div>
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><input type="checkbox" id="aq-prov-ver-al-dia" onchange="renderPorProveedor()"> Mostrar proveedores al día</label>
       <div id="prov-resumen-lista"></div>
     </div>
   </div>
@@ -11584,6 +11585,7 @@ async function delRuta(id){if(!confirm('¿Eliminar ruta?'))return;await sb.from(
 
 
 // ── POR PROVEEDOR ─────────────────────────────────────────────────────────────
+function aqDeudaProveedorPendiente(d){return Math.round((Number(d.monto||0)-Number(d.pagado||0))*100)>0;}
 function renderPorProveedor(){
   const el=document.getElementById('prov-resumen-lista');if(!el)return;
   if(!D.deudasProv.length){el.innerHTML='<p class="tmuted" style="text-align:center">Sin deudas registradas</p>';return;}
@@ -11603,7 +11605,7 @@ function renderPorProveedor(){
       <div style="font-size:12px;color:#795548;font-weight:700">Total pendiente con todos los proveedores</div>
       <div style="font-size:20px;font-weight:900;color:#c62828">${fQ(totalGeneral)}</div>
     </div>
-    ${Object.entries(grupos).map(([prov,g])=>`
+    ${Object.entries(grupos).filter(([,g])=>document.getElementById('aq-prov-ver-al-dia')?.checked||g.deudas.some(aqDeudaProveedorPendiente)).map(([prov,g])=>`
     <div style="border:1px solid #e0e0e0;border-radius:10px;margin-bottom:12px;overflow:hidden">
       <!-- Header proveedor -->
       <div style="background:${g.totalSaldo>0?'#fff3e0':'#e8f5e9'};padding:12px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
@@ -11964,7 +11966,8 @@ async function delCred(id){if(!confirm('¿Eliminar?'))return;await sb.from('cred
 async function saveDeudaProv(){const m=parseFloat(document.getElementById('dp-monto').value)||0;if(!m)return;await sb.from('deudas_proveedores').insert({proveedor:document.getElementById('dp-prov').value,concepto:document.getElementById('dp-conc').value,monto:m,pagado:0,fecha:document.getElementById('dp-fecha').value,fecha_vencimiento:document.getElementById('dp-vence').value||null,estado:'Pendiente',notas:document.getElementById('dp-notas').value});await loadAll();renderDeudas();showNotif('Deuda registrada');}
 function renderDeudas(){
   const today=hoy();
-  document.getElementById('dp-tbody').innerHTML=D.deudasProv.map(d=>{const saldo=parseFloat(d.monto||0)-parseFloat(d.pagado||0);const vencido=d.fecha_vencimiento&&d.fecha_vencimiento<today&&saldo>0;return`<tr><td>${d.id}</td><td>${d.proveedor}</td><td>${d.concepto||'—'}</td><td>${fQ(d.monto)}</td><td>${fQ(d.pagado)}</td><td style="color:${saldo>0?'var(--rojo)':'var(--verde)'};font-weight:600">${fQ(saldo)}</td><td>${d.fecha_vencimiento||'—'}</td><td>${sBadge(vencido?'Vencido':d.estado)}</td><td style="display:flex;gap:3px">${saldo>0?`<button class="btn bs bsm" onclick="openPago(${d.id},'deuda')">💰</button>`:''}<button class="btn bd bsm" onclick="delDeuda(${d.id})">🗑</button></td></tr>`;}).join('')||'<tr><td colspan="9" class="tmuted" style="text-align:center;padding:12px">Sin deudas</td></tr>';
+  const verPagadas=!!document.getElementById('aq-deuda-ver-pagadas')?.checked;
+  document.getElementById('dp-tbody').innerHTML=D.deudasProv.filter(d=>verPagadas||aqDeudaProveedorPendiente(d)).map(d=>{const saldo=parseFloat(d.monto||0)-parseFloat(d.pagado||0);const vencido=d.fecha_vencimiento&&d.fecha_vencimiento<today&&saldo>0;return`<tr><td>${d.id}</td><td>${d.proveedor}</td><td>${d.concepto||'—'}</td><td>${fQ(d.monto)}</td><td>${fQ(d.pagado)}</td><td style="color:${saldo>0?'var(--rojo)':'var(--verde)'};font-weight:600">${fQ(saldo)}</td><td>${d.fecha_vencimiento||'—'}</td><td>${sBadge(vencido?'Vencido':d.estado)}</td><td style="display:flex;gap:3px">${saldo>0?`<button class="btn bs bsm" onclick="openPago(${d.id},'deuda')">💰</button>`:''}<button class="btn bd bsm" onclick="delDeuda(${d.id})">🗑</button></td></tr>`;}).join('')||'<tr><td colspan="9" class="tmuted" style="text-align:center;padding:12px">Sin deudas</td></tr>';
   document.getElementById('deuda-resumen').innerHTML=`<div class="ms"><div class="mv" style="color:var(--rojo)">${fQ(D.deudasProv.reduce((s,d)=>s+(parseFloat(d.monto||0)-parseFloat(d.pagado||0)),0))}</div><div class="ml">Total por pagar</div></div>`;
 }
 async function delDeuda(id){if(!confirm('¿Eliminar?'))return;await sb.from('deudas_proveedores').delete().eq('id',id);await loadAll();renderDeudas();}

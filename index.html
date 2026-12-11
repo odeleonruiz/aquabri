@@ -5592,7 +5592,7 @@ async function limpiarHistorialEliminados(){
 function renderClientesInactivos(){
   const el=document.getElementById('ini-inactivos');if(!el)return;
   const esJefe=CU&&SOLO_JEFE.includes(CU.rol);
-  const inactivos=D.clientes.filter(c=>diasDesdeUltimaVenta(c.id)>30)
+  const inactivos=D.clientes.filter(c=>!c.archivado_en&&diasDesdeUltimaVenta(c.id)>30)
     .sort((a,b)=>diasDesdeUltimaVenta(b.id)-diasDesdeUltimaVenta(a.id)).slice(0,10);
   if(!inactivos.length){el.innerHTML='<p class="tmuted">✅ Todos los clientes activos</p>';return;}
   el.innerHTML=inactivos.map(c=>{
@@ -8070,16 +8070,17 @@ function toggleExhibDesc(){document.getElementById('cexhib-desc-box').style.disp
 function renderClientes(){
   const q=normalizar(document.getElementById('cli-search')?.value||'');
   const filtroAct=document.getElementById('cli-filtro-actividad')?.value||'';
-  let filtered=D.clientes.filter(c=>normalizar(c.nombre).includes(q)||(c.telefono||'').includes(q)||normalizar(c.ruta||'').includes(q));
+  const activos=D.clientes.filter(c=>!c.archivado_en);
+  let filtered=activos.filter(c=>normalizar(c.nombre).includes(q)||(c.telefono||'').includes(q)||normalizar(c.ruta||'').includes(q));
   if(filtroAct==='nunca')filtered=filtered.filter(c=>diasDesdeUltimaVenta(c.id)>=999);
   else if(filtroAct)filtered=filtered.filter(c=>diasDesdeUltimaVenta(c.id)>=parseInt(filtroAct));
   const el=document.getElementById('cli-tbody');
   if(!el)return;
   
-  const tot=document.getElementById('cl-total');if(tot)tot.textContent=D.clientes.length;
-  const exh=document.getElementById('cl-exhib');if(exh)exh.textContent=D.clientes.filter(c=>c.tiene_exhibidor).length;
-  const env=document.getElementById('cl-env');if(env)env.textContent=D.clientes.reduce((s,c)=>s+(c.envases||0),0);
-  const mp=document.getElementById('cl-mapa');if(mp)mp.textContent=D.clientes.filter(c=>c.lat&&c.lng).length;
+  const tot=document.getElementById('cl-total');if(tot)tot.textContent=activos.length;
+  const exh=document.getElementById('cl-exhib');if(exh)exh.textContent=activos.filter(c=>c.tiene_exhibidor).length;
+  const env=document.getElementById('cl-env');if(env)env.textContent=activos.reduce((s,c)=>s+(c.envases||0),0);
+  const mp=document.getElementById('cl-mapa');if(mp)mp.textContent=activos.filter(c=>c.lat&&c.lng).length;
   if(!filtered.length){el.innerHTML=`<p class="tmuted" style="text-align:center;padding:20px">${filtroAct?'✅ Ningún cliente en ese rango':'Sin clientes'}</p>`;return;}
   const clienteRow=c=>{
     const dias=diasDesdeUltimaVenta(c.id);

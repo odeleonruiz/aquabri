@@ -799,6 +799,7 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
 .aq-btn-optimizar-orden:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @media(max-width:768px){.aq-btn-optimizar-orden{width:100%;min-height:54px;font-size:16px;margin:6px 0;}}
 </style>
+<link rel="stylesheet" href="assets/aq-tarjeta-transferencias.css?v=1">
 </head>
 <body>
 
@@ -885,6 +886,7 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
       <button class="sb-btn" onclick="goPage('cargas')" data-page="cargas"><span class="ic" aria-hidden="true"><svg class="aq-nav-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 4h16v16H4zM4 9h16M9 4v16M14 9v11M9 15h11"/></svg></span>Cargas</button>
       <div class="sb-gt">Finanzas</div>
       <button class="sb-btn" onclick="goPage('caja')" data-page="caja"><span class="ic" aria-hidden="true"><svg class="aq-nav-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2M3 13h18M11 12h2v3h-2z"/></svg></span>Caja</button>
+      <button type="button" class="sb-btn" data-aqt-open><span class="ic" aria-hidden="true"><svg class="aq-nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-6 9 6H3m2 11h14M6 11v6m6-6v6m6-6v6"/></svg></span>Datos de depósito</button>
       <button class="sb-btn" onclick="goPage('gastos')" data-page="gastos"><span class="ic" aria-hidden="true"><svg class="aq-nav-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 2v20M17 5H9a4 4 0 0 0 0 8h6a4 4 0 0 1 0 8H6"/></svg></span>Gastos</button>
       <button class="sb-btn" onclick="goPage('metas')" data-page="metas"><span class="ic" aria-hidden="true"><svg class="aq-nav-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></span>Metas</button>
       <button class="sb-btn" onclick="goPage('reportes')" data-page="reportes"><span class="ic" aria-hidden="true"><svg class="aq-nav-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 3v18h18M7 17v-5M12 17V7M17 17V4"/></svg></span>Reportes</button>
@@ -931,6 +933,10 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
 <!-- ===== INICIO ===== -->
 <div class="page active" id="page-inicio">
   <div id="aq-produccion-inicio-mount"></div>
+  <button type="button" class="card aq-transfer-shortcut" data-aqt-open>
+    <span><strong>Datos de depósito</strong><small>Ver, copiar o descargar la cuenta de Aquabri</small></span>
+    <span class="aq-transfer-arrow" aria-hidden="true">›</span>
+  </button>
   <div class="wb"><h1 id="wb-name">Bienvenido</h1><p id="wb-fecha"></p></div>
 
   <!-- MODO DUEÑO: Resumen inteligente -->
@@ -23388,5 +23394,16 @@ async function aqGuardarGarrafonesLlenos(){
  finally{b.disabled=false;}
 }
 </script>
+<dialog id="aq-transfer-pop" aria-labelledby="aq-transfer-title">
+  <header><h2 id="aq-transfer-title">Datos de depósito</h2><button type="button" class="btn" data-aqt-close autofocus>Cerrar</button></header>
+  <img hidden alt="">
+  <span class="aqt-sr" data-aqt-account></span>
+  <div data-aqt-actions hidden>
+    <button type="button" class="btn" data-aqt-copy>Copiar número</button>
+    <button type="button" class="btn bp" data-aqt-download>Descargar PNG</button>
+  </div>
+  <div role="status" data-aqt-status></div>
+</dialog>
+<script src="js/aq-tarjeta-transferencias.js?v=1"></script>
 </body>
 </html>

@@ -12,4 +12,5 @@
 #aq-transfer-pop [data-aqt-close],#aq-transfer-pop [data-aqt-copy]{background:var(--azulc);color:var(--texto)}
 #aq-transfer-pop [data-aqt-actions]{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
 #aq-transfer-pop [data-aqt-status]:not(:empty){padding:8px 0;font-size:13px}
-#aq-transfer-pop .aqt-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#aq-transfer-pop .aqt-manual{display:grid;gap:4px;margin-top:12px;margin-left:auto;max-width:280px;color:var(--texto)}
+#aq-transfer-pop .aqt-manual input{font-size:18px;font-weight:700;letter-spacing:.07em;color:var(--texto);background:var(--card)}

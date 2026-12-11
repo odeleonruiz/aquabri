@@ -28,6 +28,14 @@ test('tarjeta grande, copia, descarga PNG y sesión rechazada', async()=>{
     assert.equal(bytes.readUInt32BE(16),1620);
     assert.equal(bytes.readUInt32BE(20),1140);
     if(process.env.CARD_PREVIEW) await file.saveAs(process.env.CARD_PREVIEW);
+    await page.evaluate(()=>{
+      document.execCommand=()=>false;
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>Promise.reject(new Error('denied'))}});
+    });
+    await page.getByRole('button',{name:'Copiar número'}).click();
+    const manual=page.getByRole('textbox',{name:'Número de cuenta'});
+    assert.equal(await manual.inputValue(),fixture.numero);
+    assert.deepEqual(await manual.evaluate(el=>[el.selectionStart,el.selectionEnd,document.activeElement===el]),[0,10,true]);
     await page.getByRole('button',{name:'Cerrar'}).click();
     await page.evaluate(()=>{deny=true});
     await page.getByRole('button',{name:'Datos de depósito'}).click();

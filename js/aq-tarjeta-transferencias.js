@@ -6,7 +6,9 @@
   const img = pop.querySelector('img');
   const actions = pop.querySelector('[data-aqt-actions]');
   const download = pop.querySelector('[data-aqt-download]');
-  const account = pop.querySelector('[data-aqt-account]');
+  const manual = pop.querySelector('[data-aqt-manual]');
+  const numberField = pop.querySelector('[data-aqt-manual-number]');
+  let account = '';
   const copy = pop.querySelector('[data-aqt-copy]');
   let request = 0;
   const safe = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[ch]));
@@ -43,7 +45,8 @@
     img.hidden = actions.hidden = true;
     img.removeAttribute('src');
     img.alt = '';
-    account.textContent = '';
+    account = numberField.value = '';
+    manual.hidden = true;
     result.textContent = '';
     download.disabled = false;
   };
@@ -65,25 +68,51 @@
       img.src = preview(data);
       await img.decode();
       if (id !== request || !pop.open) return;
-      account.textContent = numero;
+      account = numero;
       img.hidden = actions.hidden = false;
       result.textContent = '';
     } catch {
       if (id === request && pop.open) result.textContent = 'No se pudieron cargar los datos. Cerrá la tarjeta y volvé a abrirla con conexión.';
     }
   }));
+  const selectNumber = () => {
+    numberField.focus({preventScroll:true});
+    numberField.select();
+    numberField.setSelectionRange(0,numberField.value.length);
+  };
+  numberField.addEventListener('focus', () => numberField.select());
   copy.addEventListener('click', async () => {
-    const numero = account.textContent;
-    if (!numero) return;
+    if (!account) return;
+    const id = request;
+    const numero = account;
+    const alreadyManual = !manual.hidden;
+    numberField.value = numero;
+    manual.hidden = false;
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(numero);
-      if (pop.open) result.textContent = 'Número de cuenta copiado.';
-    } catch {
-      if (pop.open) result.textContent = 'No se pudo copiar. El número aparece en la tarjeta.';
+      selectNumber();
+      copied = document.execCommand('copy');
+    } catch {}
+    if (!copied) {
+      try {
+        await navigator.clipboard.writeText(numero);
+        copied = true;
+      } catch {}
+    }
+    if (!pop.open || id !== request) return;
+    if (copied) {
+      if (!alreadyManual) {
+        manual.hidden = true;
+        copy.focus({preventScroll:true});
+      }
+      result.textContent = 'Número de cuenta copiado.';
+    } else {
+      selectNumber();
+      result.textContent = 'El número quedó seleccionado. Presioná Ctrl+C o mantenelo presionado para copiar.';
     }
   });
   download.addEventListener('click', () => {
-    if (img.hidden || !img.complete || !account.textContent) return;
+    if (img.hidden || !img.complete || !account) return;
     const id = request;
     download.disabled = true;
     try {

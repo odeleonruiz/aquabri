@@ -799,7 +799,7 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
 .aq-btn-optimizar-orden:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @media(max-width:768px){.aq-btn-optimizar-orden{width:100%;min-height:54px;font-size:16px;margin:6px 0;}}
 </style>
-<link rel="stylesheet" href="assets/aq-tarjeta-transferencias.css?v=1">
+<link rel="stylesheet" href="assets/aq-tarjeta-transferencias.css?v=2">
 </head>
 <body>
 
@@ -23397,13 +23397,16 @@ async function aqGuardarGarrafonesLlenos(){
 <dialog id="aq-transfer-pop" aria-labelledby="aq-transfer-title">
   <header><h2 id="aq-transfer-title">Datos de depósito</h2><button type="button" class="btn" data-aqt-close autofocus>Cerrar</button></header>
   <img hidden alt="">
-  <span class="aqt-sr" data-aqt-account></span>
+  <label class="aqt-manual" data-aqt-manual hidden>
+    Número de cuenta
+    <input type="text" data-aqt-manual-number readonly inputmode="none" autocomplete="off" spellcheck="false">
+  </label>
   <div data-aqt-actions hidden>
     <button type="button" class="btn" data-aqt-copy>Copiar número</button>
     <button type="button" class="btn bp" data-aqt-download>Descargar PNG</button>
   </div>
   <div role="status" data-aqt-status></div>
 </dialog>
-<script src="js/aq-tarjeta-transferencias.js?v=1"></script>
+<script src="js/aq-tarjeta-transferencias.js?v=2"></script>
 </body>
 </html>

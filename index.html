@@ -799,7 +799,7 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
 .aq-btn-optimizar-orden:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @media(max-width:768px){.aq-btn-optimizar-orden{width:100%;min-height:54px;font-size:16px;margin:6px 0;}}
 </style>
-<link rel="stylesheet" href="assets/aq-tarjeta-transferencias.css?v=3">
+<link rel="stylesheet" href="assets/aq-tarjeta-transferencias.css?v=4">
 <link rel="stylesheet" href="assets/aq-inicio-simple.css?v=1">
 </head>
 <body>
@@ -23414,19 +23414,23 @@ async function aqGuardarGarrafonesLlenos(){
 }
 </script>
 <dialog id="aq-transfer-pop" aria-labelledby="aq-transfer-title">
-  <header><h2 id="aq-transfer-title">Cuentas bancarias</h2><button type="button" class="btn" data-aqt-close autofocus>Cerrar</button></header>
+  <header>
+    <span class="aqt-heading-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-6 9 6H3m2 11h14M6 11v6m6-6v6m6-6v6"/></svg></span>
+    <h2 id="aq-transfer-title">Cuentas bancarias</h2>
+    <button type="button" class="btn" data-aqt-close aria-label="Cerrar" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+  </header>
   <img hidden alt="">
   <label class="aqt-manual" data-aqt-manual hidden>
     Número de cuenta
     <input type="text" data-aqt-manual-number readonly inputmode="none" autocomplete="off" spellcheck="false">
   </label>
   <div data-aqt-actions hidden>
-    <button type="button" class="btn" data-aqt-copy>Copiar número</button>
-    <button type="button" class="btn bp" data-aqt-download>Descargar PNG</button>
+    <button type="button" class="btn" data-aqt-copy><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></svg>Copiar número</button>
+    <button type="button" class="btn bp" data-aqt-download><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></svg>Descargar PNG</button>
   </div>
   <div role="status" data-aqt-status></div>
 </dialog>
-<script src="js/aq-tarjeta-transferencias.js?v=2"></script>
+<script src="js/aq-tarjeta-transferencias.js?v=4"></script>
 <script src="js/aq-inicio-simple.js?v=1"></script>
 </body>
 </html>

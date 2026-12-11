@@ -7,15 +7,21 @@
 #app .aq-transfer-shortcut small{display:block;font-size:11px;color:#dcefff;margin-top:4px}
 #app .aq-transfer-cta{padding:7px 9px;border-radius:8px;background:#eff8ff;color:#123d6a;font-size:11px;font-weight:750;white-space:nowrap}
 @media(max-width:360px){#app .aq-transfer-shortcut{gap:8px;padding:10px}#app .aq-transfer-shortcut small{font-size:10px}}
-#aq-transfer-pop{position:fixed;inset:0;margin:auto;width:min(900px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;border:1px solid var(--azulm);border-radius:21px;padding:clamp(12px,2.5vw,24px);background:var(--card);color:var(--texto2);box-shadow:0 20px 70px #001a4a55}
-#aq-transfer-pop::backdrop{background:#071e41b5}
+#aq-transfer-pop{position:fixed;inset:0;margin:auto;width:min(980px,calc(100% - 28px));max-height:calc(100% - 24px);overflow:auto;border:1px solid #eef8ff;border-radius:28px;padding:clamp(12px,2.5vw,24px);background:linear-gradient(145deg,#fff,#edf6fe 68%,#e9f4ff);color:#193d66;box-shadow:0 20px 65px #082c5a65}
+#aq-transfer-pop::backdrop{background:#092b529c}
 #aq-transfer-pop [hidden]{display:none!important}
-#aq-transfer-pop header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-#aq-transfer-pop h2{font-size:clamp(16px,3vw,22px);color:var(--texto)}
-#aq-transfer-pop img{display:block;width:min(100%,700px);height:auto;margin:auto}
-#aq-transfer-pop button{min-height:42px;justify-content:center}
-#aq-transfer-pop [data-aqt-close],#aq-transfer-pop [data-aqt-copy]{background:var(--azulc);color:var(--texto)}
-#aq-transfer-pop [data-aqt-actions]{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+#aq-transfer-pop header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+#aq-transfer-pop h2{flex:1;font-size:clamp(17px,3vw,28px);color:#0b294e;letter-spacing:-.02em}
+#aq-transfer-pop .aqt-heading-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:13px;background:linear-gradient(125deg,#eef8ff,#cfe7fa);color:#145890}
+#aq-transfer-pop button svg,#aq-transfer-pop .aqt-heading-icon svg{width:21px;height:21px;flex:none}
+#aq-transfer-pop img{display:block;width:100%;height:auto;margin:auto;border-radius:clamp(11px,3vw,32px);box-shadow:0 8px 22px #13528c24}
+#aq-transfer-pop button{min-height:42px;justify-content:center;gap:8px;padding:8px 14px;font-size:13px;font-weight:700;border-radius:12px}
+#aq-transfer-pop button:focus-visible{outline:2px solid #177fc5;outline-offset:3px}
+#aq-transfer-pop [data-aqt-close]{width:42px;height:42px;min-height:42px;padding:0;border-radius:50%;background:#e0ebf7;color:#214e78}
+#aq-transfer-pop [data-aqt-copy]{background:linear-gradient(145deg,#f7fbff,#daeafe);border:1px solid #a0c7ed;color:#164b83}
+#aq-transfer-pop [data-aqt-download]{background:linear-gradient(135deg,#159fea,#0a60bd 56%,#0d4395);color:#fff;box-shadow:0 4px 11px #0860b631}
+#aq-transfer-pop [data-aqt-actions]{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}
 #aq-transfer-pop [data-aqt-status]:not(:empty){padding:8px 0;font-size:13px}
-#aq-transfer-pop .aqt-manual{display:grid;gap:4px;margin-top:12px;margin-left:auto;max-width:280px;color:var(--texto)}
-#aq-transfer-pop .aqt-manual input{font-size:18px;font-weight:700;letter-spacing:.07em;color:var(--texto);background:var(--card)}
+#aq-transfer-pop .aqt-manual{display:grid;gap:4px;margin-top:12px;margin-left:auto;max-width:280px;color:#193d66}
+#aq-transfer-pop .aqt-manual input{font-size:18px;font-weight:700;letter-spacing:.07em;color:#173e65;background:#fff}
+@media(max-width:480px){#aq-transfer-pop{border-radius:20px}#aq-transfer-pop [data-aqt-actions] button{flex:1;padding-inline:8px;font-size:12px;white-space:normal}#aq-transfer-pop [data-aqt-actions] svg{width:17px;height:17px}}

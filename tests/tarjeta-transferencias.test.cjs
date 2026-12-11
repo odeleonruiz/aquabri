@@ -29,13 +29,14 @@ test('tarjeta grande, copia, descarga PNG y sesión rechazada', async()=>{
     const img=page.getByRole('img',{name:/1234567890/});
     await img.waitFor();
     assert((await img.boundingBox()).width>260);
+    if(process.env.CARD_MODAL_PREVIEW){await page.setViewportSize({width:1040,height:820});await page.getByRole('dialog').screenshot({path:process.env.CARD_MODAL_PREVIEW});await page.setViewportSize({width:360,height:740});}
     await page.getByRole('button',{name:'Copiar número'}).click();
     assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),fixture.numero);
     const [file]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Descargar PNG'}).click()]);
     const bytes=readFileSync(await file.path());
     assert.equal(bytes.subarray(1,4).toString(),'PNG');
     assert.equal(bytes.readUInt32BE(16),1620);
-    assert.equal(bytes.readUInt32BE(20),1140);
+    assert.equal(bytes.readUInt32BE(20),960);
     if(process.env.CARD_PREVIEW) await file.saveAs(process.env.CARD_PREVIEW);
     await page.evaluate(()=>{
       document.execCommand=()=>false;

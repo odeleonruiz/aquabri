@@ -1,0 +1,23 @@
+#page-inicio .aq-inicio-resumen{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+#page-inicio [hidden]{display:none!important}
+#page-inicio .aq-inicio-kpi{min-width:0;margin:0;padding:12px 14px}
+#page-inicio .aq-inicio-kpi p{color:var(--gris);font-size:12px;font-weight:650}
+#page-inicio .aq-inicio-kpi strong{display:block;color:var(--azul);font-size:clamp(15px,2vw,24px);line-height:1.2;overflow-wrap:anywhere;margin-top:4px}
+#page-inicio .aq-inicio-kpi small{display:block;color:var(--gris);font-size:11px;margin-top:4px}
+#page-inicio .aq-inicio-kpi small:empty{display:none}
+#page-inicio .aq-inicio-accesos{display:flex;flex-wrap:wrap;align-items:stretch;gap:9px;margin-bottom:14px}
+#page-inicio .aq-inicio-accesos .aq-transfer-shortcut{margin:0;flex:1 1 285px}
+#page-inicio .aq-inicio-accesos .aq-inicio-atajo{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:10px 14px;color:var(--azul);background:var(--card);border:1px solid var(--azulm);border-radius:12px;font-size:13px;font-weight:700;cursor:pointer}
+#page-inicio .aq-inicio-atajo:hover{background:var(--azulc)}
+#page-inicio .aq-inicio-atajo:focus-visible,#page-inicio .aq-inicio-detalles summary:focus-visible{outline:2px solid var(--azul3);outline-offset:2px}
+#page-inicio .aq-inicio-detalles summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;cursor:pointer;color:var(--azul);font-size:14px;font-weight:700;padding:11px 14px;margin-bottom:10px}
+#page-inicio .aq-inicio-detalles summary::-webkit-details-marker{display:none}
+#page-inicio .aq-inicio-detalles .aq-inicio-menos,#page-inicio .aq-inicio-detalles[open] .aq-inicio-mas{display:none}
+#page-inicio .aq-inicio-detalles[open] .aq-inicio-menos{display:inline}
+#page-inicio .aq-inicio-detalles[open] .aq-inicio-chevron{transform:rotate(180deg)}
+@media(max-width:520px){
+ #page-inicio .aq-inicio-resumen{gap:6px}
+ #page-inicio .aq-inicio-kpi{padding:10px 8px}
+ #page-inicio .aq-inicio-kpi p,#page-inicio .aq-inicio-kpi small{font-size:10px}
+ #page-inicio .aq-inicio-accesos .aq-transfer-shortcut{flex-basis:100%;max-width:390px}
+}

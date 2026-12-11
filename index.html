@@ -800,6 +800,7 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
 @media(max-width:768px){.aq-btn-optimizar-orden{width:100%;min-height:54px;font-size:16px;margin:6px 0;}}
 </style>
 <link rel="stylesheet" href="assets/aq-tarjeta-transferencias.css?v=3">
+<link rel="stylesheet" href="assets/aq-inicio-simple.css?v=1">
 </head>
 <body>
 
@@ -935,6 +936,24 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
   <div id="aq-produccion-inicio-mount"></div>
   <div class="wb"><h1 id="wb-name">Bienvenido</h1><p id="wb-fecha"></p></div>
 
+  <section class="aq-inicio-resumen" aria-label="Resumen para el jefe" data-aqi-resumen hidden>
+    <div class="card aq-inicio-kpi"><p>Ventas de hoy</p><strong data-aqi-ventas>…</strong></div>
+    <div class="card aq-inicio-kpi"><p>Efectivo en caja</p><strong data-aqi-caja>…</strong><small data-aqi-caja-nota></small></div>
+    <div class="card aq-inicio-kpi"><p>Avance de la meta</p><strong data-aqi-meta>…</strong><small data-aqi-meta-nota></small></div>
+  </section>
+  <nav class="aq-inicio-accesos" aria-label="Accesos rápidos" data-aqi-accesos>
+    <button type="button" class="aq-inicio-atajo" data-aqi-page="ventas" hidden>Ventas <span aria-hidden="true">›</span></button>
+    <button type="button" class="aq-inicio-atajo" data-aqi-page="mapa" hidden>Ruta <span aria-hidden="true">›</span></button>
+    <button type="button" class="aq-inicio-atajo" data-aqi-page="inventario" hidden>Inventario <span aria-hidden="true">›</span></button>
+    <button type="button" class="aq-inicio-atajo" data-aqi-page="reportes" hidden>Reportes <span aria-hidden="true">›</span></button>
+  <button type="button" class="aq-transfer-shortcut" data-aqt-open aria-label="Cuentas bancarias: Ver cuenta">
+    <span class="aq-transfer-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-6 9 6H3m2 11h14M6 11v6m6-6v6m6-6v6"/></svg></span>
+    <span class="aq-transfer-copy"><strong>Cuentas bancarias</strong><small>Depósitos y transferencias</small></span>
+    <span class="aq-transfer-cta" aria-hidden="true">Ver cuenta</span>
+  </button>
+  </nav>
+  <details class="aq-inicio-detalles" id="aq-inicio-detalles">
+    <summary class="card"><span><span class="aq-inicio-mas">Ver más</span><span class="aq-inicio-menos">Ver menos</span></span><span class="aq-inicio-chevron" aria-hidden="true">⌄</span></summary>
   <!-- MODO DUEÑO: Resumen inteligente -->
   <div id="modo-dueno-card" style="margin-bottom:14px;border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.1)">
     <div id="modo-dueno-header" style="padding:12px 16px;display:flex;align-items:center;justify-content:space-between">
@@ -953,11 +972,7 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
   <!-- KPIs ampliados con ganancias -->
   <div class="kpi-grid" id="kpi-grid"></div>
   <div class="kpi-grid" id="kpi-grid-2" style="margin-top:-4px;margin-bottom:12px"></div>
-  <button type="button" class="aq-transfer-shortcut" data-aqt-open aria-label="Cuentas bancarias: Ver cuenta">
-    <span class="aq-transfer-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-6 9 6H3m2 11h14M6 11v6m6-6v6m6-6v6"/></svg></span>
-    <span class="aq-transfer-copy"><strong>Cuentas bancarias</strong><small>Depósitos y transferencias</small></span>
-    <span class="aq-transfer-cta" aria-hidden="true">Ver cuenta</span>
-  </button>
+
 
 
   <!-- Alertas inteligentes -->
@@ -1074,6 +1089,7 @@ html[data-aq-theme="light"] #page-rrhh #rrhh-pagos > .card:first-child button[on
     <div id="ini-rentabilidad-mes"></div>
   </div>
 
+  </details>
 </div>
 
 <!-- ===== VENTAS ===== -->
@@ -4762,6 +4778,7 @@ async function aqActualizarCuadreCompleto(fecha){
 }
 
 function renderInicio(){
+  window.aqRenderInicioSimple?.();
   if(typeof aqMostrarTarjetaGarrafones==='function')aqMostrarTarjetaGarrafones();
   if(!D.ventas||!D.prods||!D.creditos)return; // datos no cargados aún
   const esVendedor=CU&&!SOLO_JEFE.includes(CU.rol)&&CU.rol!=='reportes';
@@ -23410,5 +23427,6 @@ async function aqGuardarGarrafonesLlenos(){
   <div role="status" data-aqt-status></div>
 </dialog>
 <script src="js/aq-tarjeta-transferencias.js?v=2"></script>
+<script src="js/aq-inicio-simple.js?v=1"></script>
 </body>
 </html>

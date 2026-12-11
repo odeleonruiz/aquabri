@@ -17,7 +17,8 @@ test('tarjeta grande, copia, descarga PNG y sesión rechazada', async()=>{
     await page.goto('http://localhost:8783/');
     await page.addScriptTag({content:script});
     const access=page.getByRole('button',{name:'Cuentas bancarias: Ver cuenta'});
-    assert(markup.indexOf('id="kpi-grid-2"')<markup.indexOf(shortcut));
+    assert(markup.indexOf('data-aqi-resumen')<markup.indexOf(shortcut));
+    assert(markup.indexOf(shortcut)<markup.indexOf('id="aq-inicio-detalles"'));
     await page.setViewportSize({width:1440,height:900});
     assert.equal(Math.round((await access.boundingBox()).width),390);
     if(process.env.CARD_SHORTCUT_PREVIEW) await access.screenshot({path:process.env.CARD_SHORTCUT_PREVIEW});

@@ -11653,6 +11653,7 @@ function renderPorProveedor(){
           ${g.totalSaldo>0?`<button class="btn bw bsm" onclick="pagarProveedor('${prov.replace(/'/g,"\'")}',${g.totalSaldo.toFixed(2)})">💰 Pagar</button>`:'<span class="badge bv">✅ Al día</span>'}
         </div>
       </div>
+      ${CU?.rol==='jefe'?`<div style="padding:8px 16px"><button type="button" class="btn bp bsm" data-aq-proveedor="${aqEsc(prov)}" onclick="aqAbrirHistorialAbonosProveedor(this.dataset.aqProveedor)">Historial de abonos</button></div>`:''}
       <!-- Detalle deudas -->
       <details>
         <summary style="padding:8px 16px;cursor:pointer;font-size:11px;color:#1565c0;font-weight:600;background:#fafafa">Ver detalle (${g.deudas.length} registros)</summary>
@@ -11679,6 +11680,50 @@ function renderPorProveedor(){
         </div>
       </details>
     </div>`).join('')}`;
+}
+
+function aqAbrirHistorialAbonosProveedor(proveedor){
+  if(CU?.rol!=='jefe')return;
+  const anterior=document.getElementById('aq-historial-abonos-proveedor');
+  if(anterior){anterior.close();anterior.remove();}
+  const dialogo=document.createElement('dialog');
+  dialogo.id='aq-historial-abonos-proveedor';
+  dialogo.setAttribute('aria-labelledby','aq-abonos-proveedor-titulo');
+  dialogo.style.cssText='box-sizing:border-box;width:min(94vw,620px);max-height:85vh;overflow:auto;border:1px solid var(--borde,#ddd);border-radius:14px;background:var(--card,var(--fondo,#fff));color:var(--texto,#222);padding:16px';
+  dialogo.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><strong id="aq-abonos-proveedor-titulo">Historial de abonos</strong><button type="button" class="btn bsm" data-cerrar>Cerrar</button></div><p data-proveedor></p><p data-estado role="status"></p><div style="overflow:auto"><table style="width:100%" data-tabla hidden><thead><tr><th>Fecha</th><th>Monto</th><th>Origen</th></tr></thead><tbody></tbody></table></div><button type="button" class="btn bsm" data-mas hidden>Ver más</button>';
+  dialogo.querySelector('[data-proveedor]').textContent=proveedor;
+  dialogo.querySelector('[data-cerrar]').onclick=()=>dialogo.close();
+  dialogo.addEventListener('close',()=>dialogo.remove(),{once:true});
+  document.body.appendChild(dialogo);
+  dialogo.showModal();
+  const estado=dialogo.querySelector('[data-estado]'),tabla=dialogo.querySelector('[data-tabla]'),cuerpo=tabla.querySelector('tbody'),mas=dialogo.querySelector('[data-mas]');
+  let offset=0;
+  async function cargar(){
+    mas.disabled=true;mas.hidden=true;estado.textContent='Cargando abonos…';
+    try{
+      const {data,error}=await sb.rpc('aq_historial_abonos_proveedor',{
+        p_token:localStorage.getItem('aqb_token')||'',p_uid:Number(CU?.id)||0,p_proveedor:proveedor,p_offset:offset
+      });
+      if(!dialogo.isConnected)return;
+      if(error||!Array.isArray(data))throw error||new Error('Respuesta inválida');
+      const pagina=data.slice(0,50);
+      for(const p of pagina){
+        const fila=cuerpo.insertRow();
+        fila.insertCell().textContent=String(p.fecha||'').split('-').reverse().join('/')||'—';
+        fila.insertCell().textContent=fQ(p.monto);
+        fila.insertCell().textContent=p.origen==='caja'?'Efectivo de caja':p.origen==='externo'?'Banco / fuera de caja':'No indicado';
+      }
+      offset+=pagina.length;
+      tabla.hidden=offset===0;
+      estado.textContent=offset?offset+' abono(s) mostrado(s)':'No hay abonos individuales registrados para este proveedor.';
+      mas.textContent='Ver más';mas.hidden=data.length<=50;
+    }catch(e){
+      if(!dialogo.isConnected)return;
+      estado.textContent='No se pudo cargar el historial.';
+      mas.textContent='Reintentar';mas.hidden=false;
+    }finally{mas.disabled=false;}
+  }
+  mas.onclick=cargar;cargar();
 }
 
 function pagarProveedor(provNombre, saldoTotal){

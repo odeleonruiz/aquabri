@@ -1737,7 +1737,20 @@ document.addEventListener('DOMContentLoaded',()=>{
         <div class="card-title" style="margin:0">🏢 Saldo por Proveedor</div>
         <button class="btn bt bsm" onclick="renderPorProveedor()">🔄 Actualizar</button>
       </div>
-      <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><input type="checkbox" id="aq-prov-ver-al-dia" onchange="renderPorProveedor()"> Mostrar proveedores al día</label>
+      <style>
+        #aq-prov-filtro{border:0;padding:0;margin:0 0 12px;min-inline-size:0}
+        #aq-prov-filtro legend{padding:0;margin:0 0 5px;font-size:11px;font-weight:700;color:var(--muted,#53657a)}
+        .aq-prov-opciones{display:inline-grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;max-width:100%;padding:4px;background:var(--fondo,#eef4fb);border:1px solid var(--borde,#c9d9ed);border-radius:12px}
+        .aq-prov-opciones label{position:relative;display:block;margin:0;cursor:pointer}
+        .aq-prov-opciones input{position:absolute;width:1px;height:1px;opacity:0}
+        .aq-prov-opciones span{display:flex;align-items:center;justify-content:center;min-height:42px;min-width:76px;padding:0 10px;border-radius:8px;font-size:13px;font-weight:700;color:var(--texto,#244569);white-space:nowrap}
+        .aq-prov-opciones input:checked+span{background:#15579a;color:#fff}
+        .aq-prov-opciones input:focus-visible+span{outline:2px solid #1683e4;outline-offset:2px}
+      </style>
+      <fieldset id="aq-prov-filtro"><legend>Mostrar proveedores</legend><div class="aq-prov-opciones">
+        <label><input type="radio" name="aq-prov-filtro" value="saldo" checked onchange="renderPorProveedor()"><span>Con saldo</span></label>
+        <label><input type="radio" name="aq-prov-filtro" id="aq-prov-ver-al-dia" value="todos" onchange="renderPorProveedor()"><span>Todos</span></label>
+      </div></fieldset>
       <div id="prov-resumen-lista"></div>
     </div>
   </div>

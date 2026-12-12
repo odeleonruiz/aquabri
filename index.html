@@ -8330,6 +8330,10 @@ let estadosParadas={};
 
 let navRutaActiva=null,navParadas=[],navIdx=0,_autoRefreshInterval=null;
 
+function aqClientesActivosMapa(clientes=D.clientes){
+  return (clientes||[]).filter(c=>c&&!c.archivado_en);
+}
+
 function initMapa(){
   fillRutaSelects();
   
@@ -8385,7 +8389,7 @@ function initMapa(){
         document.getElementById('nmc-ruta').value='';
         document.getElementById('nmc-exhib').checked=false;
         // Poblar selector de rutas con las rutas existentes
-        const rutasExistentes=[...new Set(D.clientes.filter(c=>c.ruta).map(c=>c.ruta))].sort();
+        const rutasExistentes=[...new Set(aqClientesActivosMapa().filter(c=>c.ruta).map(c=>c.ruta))].sort();
         const selRuta=document.getElementById('nmc-ruta-sel');
         if(selRuta){
           selRuta.innerHTML='<option value="">— Sin ruta —</option>'
@@ -8394,7 +8398,7 @@ function initMapa(){
           // Sugerir la ruta más cercana
           let mejorRuta='',mejorDist=Infinity;
           rutasExistentes.forEach(ruta=>{
-            const cliRuta=D.clientes.filter(c=>c.ruta===ruta&&c.lat&&c.lng);
+            const cliRuta=aqClientesActivosMapa().filter(c=>c.ruta===ruta&&c.lat&&c.lng);
             if(!cliRuta.length)return;
             const cLat=cliRuta.reduce((s,c)=>s+parseFloat(c.lat),0)/cliRuta.length;
             const cLng=cliRuta.reduce((s,c)=>s+parseFloat(c.lng),0)/cliRuta.length;
@@ -8429,7 +8433,7 @@ function initMapa(){
       if(clis&&clis.length){
         D.clientes=clis;
         const hoyStr=hoy();
-        const clisConUbic=clis.filter(c=>c.lat&&c.lng);
+        const clisConUbic=aqClientesActivosMapa(clis).filter(c=>c.lat&&c.lng);
         const LOTE=20;let idx=0;
         function crearLote(){
           const fin=Math.min(idx+LOTE,clisConUbic.length);
@@ -8581,7 +8585,7 @@ function renderSugerenciasVisita(){
   const hoyStr=hoy();
 
   const resultados=[];
-  D.clientes.forEach(c=>{
+  aqClientesActivosMapa().forEach(c=>{
     const ventasCli=D.ventas.filter(v=>v.cliente_id===c.id).sort((a,b)=>new Date(b.fecha)-new Date(a.fecha));
     // Verificar si fue visitado hoy (venta de hoy o marcado manualmente)
     const visitadoHoy=visitasHoy[c.id]===hoyStr||ventasCli[0]?.fecha===hoyStr||(estadosParadas[c.id]==='visitado');
@@ -8769,7 +8773,9 @@ function calcSugerenciaVisita(clienteId, diasDesdeUltima){
 }
 
 function addGmMarker(c){
+  if(!c)return;
   if(gmMarkers[c.id])gmMarkers[c.id].setMap(null);
+  if(c.archivado_en){delete gmMarkers[c.id];return;}
   const estado=estadosParadas[c.id]||'pendiente';
   const color=colorMarker(estado,c.tiene_exhibidor,c.id);
   const marker=new google.maps.Marker({
@@ -8791,7 +8797,7 @@ function addGmMarker(c){
       const bs='padding:5px 4px;border:none;border-radius:6px;font-size:10px;font-weight:700;cursor:pointer;text-align:center;width:100%;';
       const nom=(c.nombre||'').replace(/'/g,"\'");
       // Build route selector options
-      const rutasOpts=['<option value="">— Sin ruta —</option>',...[...new Set(D.clientes.filter(x=>x.ruta).map(x=>x.ruta.trim()))].sort().map(r=>'<option value="'+r+'"'+(c.ruta&&normalizarRuta(c.ruta)===normalizarRuta(r)?' selected':'')+'>'+r+'</option>'),'<option value="__nueva__">✏️ Nueva...</option>'].join('');
+      const rutasOpts=['<option value="">— Sin ruta —</option>',...[...new Set(aqClientesActivosMapa().filter(x=>x.ruta).map(x=>x.ruta.trim()))].sort().map(r=>'<option value="'+r+'"'+(c.ruta&&normalizarRuta(c.ruta)===normalizarRuta(r)?' selected':'')+'>'+r+'</option>'),'<option value="__nueva__">✏️ Nueva...</option>'].join('');
       iw.setContent('<div class="aq-mapa-iw-content" style="min-width:180px;max-width:220px;font-family:Segoe UI,sans-serif;padding:2px 5px 2px 2px;background:#fff;color:#163047;position:relative">'
         +'<b class="aq-mapa-iw-nombre" style="font-size:13px;color:#142c48">'+c.nombre+'</b>'
         +(aqEstadoCompraMapa(c.id)==='sin_compra'?'<div style="margin-top:5px;color:#7b1fa2;font-size:11px;font-weight:700">Visita sin compra reciente (menos de 3 días)</div>':aqEstadoCompraMapa(c.id)==='compra'?'<div style="margin-top:5px;color:#2e7d32;font-size:11px;font-weight:700">Compró hoy</div>':'')
@@ -9430,7 +9436,7 @@ function cerrarSeguimientoJefe(){
   navRutaActiva=null;navParadas=[];
   if(_autoRefreshInterval){clearInterval(_autoRefreshInterval);_autoRefreshInterval=null;}
   // Limpiar colores de mapa
-  D.clientes.filter(c=>c.lat&&c.lng).forEach(c=>{estadosParadas[c.id]='pendiente';actualizarColorMarker(c.id);});
+  aqClientesActivosMapa().filter(c=>c.lat&&c.lng).forEach(c=>{estadosParadas[c.id]='pendiente';actualizarColorMarker(c.id);});
 }
 function cerrarNavRuta(){
   document.getElementById('nav-ruta-panel').style.display='none';
@@ -9440,7 +9446,7 @@ function cerrarNavRuta(){
   if(_autoRefreshInterval){clearInterval(_autoRefreshInterval);_autoRefreshInterval=null;}
   localStorage.removeItem('aqb_ruta_activa_id');
   if(gmDirectionsRenderer)gmDirectionsRenderer.setDirections({routes:[]});
-  D.clientes.filter(c=>c.lat&&c.lng).forEach(c=>{estadosParadas[c.id]='pendiente';addGmMarker(c);});
+  aqClientesActivosMapa().filter(c=>c.lat&&c.lng).forEach(c=>{estadosParadas[c.id]='pendiente';addGmMarker(c);});
   renderRutas();
   actualizarPanelRutaVentas();
 }
@@ -9724,7 +9730,7 @@ function renderListaClientesParaRuta(){
   const el=document.getElementById('rlc-lista');
   if(!el)return;
   const q=normalizar(document.getElementById('rlc-search')?.value||'');
-  const geo=D.clientes.filter(c=>c.lat&&c.lng&&(!q||normalizar(c.nombre).includes(q)||normalizar(c.ruta||'').includes(q)));
+  const geo=aqClientesActivosMapa().filter(c=>c.lat&&c.lng&&(!q||normalizar(c.nombre).includes(q)||normalizar(c.ruta||'').includes(q)));
   const conDias=geo.map(c=>({c,dias:diasDesdeUltimaVenta(c.id)})).sort((a,b)=>b.dias-a.dias);
   if(!conDias.length){el.innerHTML='<p class="tmuted" style="font-size:11px;text-align:center">Sin clientes con ubicación</p>';return;}
   el.innerHTML=conDias.map(({c,dias})=>{
@@ -9878,7 +9884,7 @@ async function iniciarRutaPersonalizada(rutaPersId, nombre){
   // Enriquecer con datos de D.clientes y filtrar visitados recientes
   const clientesFiltrados=items.map(item=>({...item,clientes:D.clientes.find(c=>c.id===item.cliente_id)||null})).filter(item=>{
     const c=item.clientes;
-    if(!c)return false;
+    if(!c||c.archivado_en)return false;
     // Omitir visitados hoy
     if((window._visitasHoy||{})[c.id]===hoyStr)return false;
     if(estadosParadas[c.id]==='visitado')return false;
@@ -9962,10 +9968,10 @@ async function limpiarRutasPersonalizadas(){
 function actualizarInfoRutas(){}
 function agruparPorRutaAsignada(){
   const el=document.getElementById('grupos-resultado');
-  const clientes=D.clientes.filter(c=>c.lat&&c.lng);
+  const clientes=aqClientesActivosMapa().filter(c=>c.lat&&c.lng);
   // Obtener todas las rutas únicas asignadas — normalizadas para evitar duplicados por tildes/mayúsculas
   const rutasMapAgr={};
-  D.clientes.filter(c=>c.ruta).forEach(c=>{
+  aqClientesActivosMapa().filter(c=>c.ruta).forEach(c=>{
     const k=normalizarRuta(c.ruta);
     if(!rutasMapAgr[k])rutasMapAgr[k]=c.ruta.trim();
   });
@@ -10004,7 +10010,7 @@ function agruparPorRutaAsignada(){
   });
   _gruposCalculados=grupos;
   document.getElementById('btn-guardar-grupos').style.display='';
-  const totalSinUbic=D.clientes.filter(c=>!c.lat||!c.lng).length;
+  const totalSinUbic=aqClientesActivosMapa().filter(c=>!c.lat||!c.lng).length;
   function distRutaTotal(cls){let d=0;for(let i=0;i<cls.length-1;i++)d+=distanciaKm(parseFloat(cls[i].lat),parseFloat(cls[i].lng),parseFloat(cls[i+1].lat),parseFloat(cls[i+1].lng));return d;}
   el.innerHTML=`
     <div style="font-size:11px;color:var(--gris);margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px">
@@ -10129,7 +10135,7 @@ async function unificarRutasDuplicadas(){
 function calcularAgrupamiento(){
   const el=document.getElementById('grupos-resultado');
   const btnGuardar=document.getElementById('btn-guardar-grupos');
-  const clientes=D.clientes.filter(c=>c.lat&&c.lng);
+  const clientes=aqClientesActivosMapa().filter(c=>c.lat&&c.lng);
   if(clientes.length<2){el.innerHTML='<p class="tmuted">Necesitas al menos 2 clientes con ubicación en el mapa</p>';return;}
   el.innerHTML='<p class="tmuted" style="text-align:center">⏳ Calculando zonas geográficas...</p>';
   const rutas=[
@@ -10234,8 +10240,8 @@ function calcularAgrupamiento(){
   const enVariasDias=clientes.filter(c=>{
     let count=0;rutas.forEach(r=>{if(r.clientes.find(x=>x.id===c.id))count++;});return count>1;
   }).length;
-  const totalConUbic=D.clientes.filter(c=>c.lat&&c.lng).length;
-  const totalSinUbic=D.clientes.filter(c=>!c.lat||!c.lng).length;
+  const totalConUbic=aqClientesActivosMapa().filter(c=>c.lat&&c.lng).length;
+  const totalSinUbic=aqClientesActivosMapa().filter(c=>!c.lat||!c.lng).length;
   // Calcular distancia total por ruta
   function distRutaTotal(cls){let d=0;for(let i=0;i<cls.length-1;i++)d+=distanciaKm(parseFloat(cls[i].lat),parseFloat(cls[i].lng),parseFloat(cls[i+1].lat),parseFloat(cls[i+1].lng));return d;}
   el.innerHTML=`
@@ -10430,7 +10436,7 @@ async function guardarGruposComoRutas(){
 }
 
 function zonasDisponiblesGrupos(){
-  return[...new Set(D.clientes.filter(c=>c.ruta&&c.ruta.trim()).map(c=>c.ruta.trim()))].sort((a,b)=>a.localeCompare(b,'es'));
+  return[...new Set(aqClientesActivosMapa().filter(c=>c.ruta&&c.ruta.trim()).map(c=>c.ruta.trim()))].sort((a,b)=>a.localeCompare(b,'es'));
 }
 function seleccionarDiaGrupo(el){
   const yaEstaba=el.classList.contains('sel');
@@ -10446,7 +10452,7 @@ function toggleZonaSel(zonaEl){
   else{window._gvZonasSel.add(z);zonaEl.classList.add('sel');}
 }
 function calcularStatsDiaZona(zona){
-  const clienteIds=new Set(D.clientes.filter(c=>c.ruta&&c.ruta.trim()===zona).map(c=>c.id));
+  const clienteIds=new Set(aqClientesActivosMapa().filter(c=>c.ruta&&c.ruta.trim()===zona).map(c=>c.id));
   const counts=[0,0,0,0,0,0,0]; // Dom..Sáb
   let total=0;
   D.ventas.filter(v=>v.estado!=='Cancelada'&&v.cliente_id&&v.fecha).forEach(v=>{
@@ -10470,7 +10476,7 @@ function sugerirAgrupacionesRutas(){
   // Para cada zona: contar ventas por día de la semana
   const statsZona={};
   zonas.forEach(z=>{
-    const clienteIds=new Set(D.clientes.filter(c=>c.ruta&&c.ruta.trim()===z).map(c=>c.id));
+    const clienteIds=new Set(aqClientesActivosMapa().filter(c=>c.ruta&&c.ruta.trim()===z).map(c=>c.id));
     const counts=[0,0,0,0,0,0,0]; // Dom..Sáb
     let total=0;
     ventasValidas.forEach(v=>{
@@ -10541,7 +10547,7 @@ function initGruposVentas(){
     let zonasConStats=zonas.map(z=>({z,stats:calcularStatsDiaZona(z)}));
     if(window._gvFiltroDia)zonasConStats=zonasConStats.filter(x=>x.stats.dominante?.dia===window._gvFiltroDia);
     el.innerHTML=zonasConStats.length?zonasConStats.map(({z,stats})=>{
-      const cant=D.clientes.filter(c=>c.ruta&&c.ruta.trim()===z).length;
+      const cant=aqClientesActivosMapa().filter(c=>c.ruta&&c.ruta.trim()===z).length;
       const diasHtml=stats.top.length?stats.top.map(t=>`${t.dia} ${t.pct}%`).join(' · '):'Sin historial aún';
       const color=stats.dominante?DIA_COLORES[stats.dominante.dia]:'var(--borde)';
       const sel=window._gvZonasSel.has(z)?' sel':'';
@@ -10614,7 +10620,7 @@ async function iniciarNavGrupo(gid){
   if(!g){showNotif('Grupo no encontrado','#c62828');return;}
   const zonas=(g.zonas||'').split('||').filter(Boolean);
   // Traer clientes de esas zonas con ubicación
-  let clis=D.clientes.filter(c=>c.ruta&&zonas.some(z=>c.ruta.trim()===z.trim())&&c.lat&&c.lng);
+  let clis=aqClientesActivosMapa().filter(c=>c.ruta&&zonas.some(z=>c.ruta.trim()===z.trim())&&c.lat&&c.lng);
   if(!clis.length){showNotif('Sin clientes con ubicación en este grupo','#c62828');return;}
   // Ordenar por cercanía usando GPS actual
   const pos=await new Promise(res=>{
@@ -10819,7 +10825,7 @@ function renderGruposSidebar(){
   const diaHoy=diasSemana[new Date().getDay()];
   el.innerHTML=D.gruposRuta.map(g=>{
     const zonas=(g.zonas||'').split('||').filter(Boolean);
-    const clisTotales=D.clientes.filter(c=>c.ruta&&zonas.some(z=>c.ruta.trim()===z.trim())&&c.lat&&c.lng);
+    const clisTotales=aqClientesActivosMapa().filter(c=>c.ruta&&zonas.some(z=>c.ruta.trim()===z.trim())&&c.lat&&c.lng);
     const clisVisitados=clisTotales.filter(c=>D.ventas.some(v=>v.cliente_id===c.id&&v.fecha===hoyStr&&v.estado!=='Cancelada'));
     const vis=clisVisitados.length;
     const total=clisTotales.length;
@@ -10854,7 +10860,7 @@ function renderGruposVentasLista(){
   if(!D.gruposRuta||!D.gruposRuta.length){el.innerHTML='<p class="tmuted" style="font-size:11px">Sin grupos creados todavía</p>';return;}
   el.innerHTML=D.gruposRuta.map(g=>{
     const zonas=(g.zonas||'').split('||').filter(Boolean);
-    const cant=D.clientes.filter(c=>c.ruta&&zonas.includes(c.ruta.trim())).length;
+    const cant=aqClientesActivosMapa().filter(c=>c.ruta&&zonas.includes(c.ruta.trim())).length;
     return`<div style="border:1.5px solid var(--borde);border-radius:8px;padding:9px;margin-bottom:7px">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <b style="font-size:13px">📦 ${g.nombre}</b>
@@ -10888,7 +10894,7 @@ function switchRutaTab(tab, el){
 function initCombinarRutas(){
   // Llenar checkboxes con rutas existentes
   const rutasMapComb={};
-  D.clientes.filter(c=>c.ruta).forEach(c=>{
+  aqClientesActivosMapa().filter(c=>c.ruta).forEach(c=>{
     const k=normalizarRuta(c.ruta);
     if(!rutasMapComb[k])rutasMapComb[k]=c.ruta.trim();
   });
@@ -10897,7 +10903,7 @@ function initCombinarRutas(){
   if(!el)return;
   if(!rutasUnicas.length){el.innerHTML='<p class="tmuted">No hay rutas asignadas. Primero asigna rutas a los clientes.</p>';return;}
   el.innerHTML=rutasUnicas.map(r=>{
-    const cnt=D.clientes.filter(c=>normalizarRuta(c.ruta)===normalizarRuta(r)&&c.lat&&c.lng).length;
+    const cnt=aqClientesActivosMapa().filter(c=>normalizarRuta(c.ruta)===normalizarRuta(r)&&c.lat&&c.lng).length;
     return`<label style="display:flex;align-items:center;gap:8px;padding:6px;cursor:pointer;border-radius:6px" onmouseover="this.style.background='#e3f2fd'" onmouseout="this.style.background=''">
       <input type="checkbox" value="${r}" onchange="actualizarPreviewCombinacion()" style="width:16px;height:16px">
       <span style="font-size:12px;font-weight:600">${r}</span>
@@ -10938,7 +10944,7 @@ async function generarSugerenciasCombinacion(rutasUnicas){
   // Para cada ruta, obtener clientes pendientes con ubicación
   const infoPorRuta={};
   rutasUnicas.forEach(ruta=>{
-    const todos=D.clientes.filter(c=>normalizarRuta(c.ruta)===normalizarRuta(ruta)&&c.lat&&c.lng);
+    const todos=aqClientesActivosMapa().filter(c=>normalizarRuta(c.ruta)===normalizarRuta(ruta)&&c.lat&&c.lng);
     const pendientes=todos.filter(c=>!visitadosHoy.has(c.id));
     if(!pendientes.length)return;
     // Centroide de pendientes
@@ -11012,7 +11018,7 @@ function seleccionarSugerencia(rutas){
   // Mostrar cuántos pendientes tiene la selección
   const hoyStr=hoy();
   const visitadosLocal=new Set(Object.keys(window._visitasHoy||{}).filter(k=>window._visitasHoy[k]===hoyStr).map(Number));
-  const totalPend=D.clientes.filter(c=>c.lat&&c.lng&&rutas.some(r=>normalizarRuta(r)===normalizarRuta(c.ruta))&&!visitadosLocal.has(c.id)).length;
+  const totalPend=aqClientesActivosMapa().filter(c=>c.lat&&c.lng&&rutas.some(r=>normalizarRuta(r)===normalizarRuta(c.ruta))&&!visitadosLocal.has(c.id)).length;
   showNotif(`✅ Seleccionadas: ${rutas.length} rutas · ${totalPend} clientes pendientes`,'#1565c0');
 }
 
@@ -11023,7 +11029,7 @@ async function actualizarPreviewCombinacion(){
   const prev=document.getElementById('combinar-preview');
   if(!seleccionadas.length){if(prev)prev.innerHTML='Selecciona rutas para ver el resumen';_combinarExcluidos.clear();return;}
   // Limpiar exclusiones de rutas que ya no están seleccionadas
-  const todosIds=new Set(D.clientes.filter(c=>seleccionadas.some(r=>normalizarRuta(r)===normalizarRuta(c.ruta))).map(c=>c.id));
+  const todosIds=new Set(aqClientesActivosMapa().filter(c=>seleccionadas.some(r=>normalizarRuta(r)===normalizarRuta(c.ruta))).map(c=>c.id));
   _combinarExcluidos.forEach(id=>{if(!todosIds.has(id))_combinarExcluidos.delete(id);});
   // Filtrar por pendientes (no visitados hoy)
   const hoyStr=hoy();
@@ -11036,7 +11042,7 @@ async function actualizarPreviewCombinacion(){
     ...(visHoy||[]).map(v=>v.cliente_id),...(vtaHoy||[]).map(v=>v.cliente_id),...(prdsHoy||[]).map(v=>v.cliente_id),
     ...Object.keys(window._visitasHoy||{}).filter(k=>window._visitasHoy[k]===hoyStr).map(Number),
   ]);
-  const clientes=D.clientes.filter(c=>c.lat&&c.lng&&seleccionadas.some(r=>normalizarRuta(r)===normalizarRuta(c.ruta))&&!visitadosHoy.has(c.id));
+  const clientes=aqClientesActivosMapa().filter(c=>c.lat&&c.lng&&seleccionadas.some(r=>normalizarRuta(r)===normalizarRuta(c.ruta))&&!visitadosHoy.has(c.id));
   const incluidos=clientes.filter(c=>!_combinarExcluidos.has(c.id));
   if(prev)prev.innerHTML=`
     <div><b>${seleccionadas.length} rutas · ${incluidos.length}/${clientes.length} clientes</b> · <span style="color:var(--gris)">${seleccionadas.join(' + ')}</span></div>
@@ -11064,7 +11070,7 @@ function previsualizarCombinacion(){
   if(!seleccionadas.length){showNotif('Selecciona al menos una ruta','#e65100');return;}
   if(!gmMap){showNotif('Abre el mapa primero','#e65100');return;}
   limpiarGrupoOverlays();
-  const clientes=D.clientes.filter(c=>c.lat&&c.lng&&seleccionadas.includes(c.ruta?.trim()));
+  const clientes=aqClientesActivosMapa().filter(c=>c.lat&&c.lng&&seleccionadas.includes(c.ruta?.trim()));
   // Ordenar por 2-opt
   let ord=clientes;
   if(clientes.length>2){
@@ -11112,7 +11118,7 @@ async function crearRutaCombinada(){
     ...Object.keys(window._visitasHoy||{}).filter(k=>window._visitasHoy[k]===hoyStrComb).map(Number),
   ]);
   // Solo clientes pendientes Y que toque visitar (no están al día)
-  const clisCandidatos=D.clientes.filter(c=>c.lat&&c.lng
+  const clisCandidatos=aqClientesActivosMapa().filter(c=>c.lat&&c.lng
     &&seleccionadas.some(r=>normalizarRuta(r)===normalizarRuta(c.ruta))
     &&!visitadosHoyComb.has(c.id));
   // Incluir TODOS los clientes de la ruta (el color indica urgencia)
@@ -11173,13 +11179,13 @@ function fillRutaNombresSelect(){
   
   // Agrupar por nombre normalizado para evitar duplicados por espacios/mayúsculas
   const rutasMap={};
-  D.clientes.filter(c=>c.ruta).forEach(c=>{
+  aqClientesActivosMapa().filter(c=>c.ruta).forEach(c=>{
     const k=normalizarRuta(c.ruta);
     if(!rutasMap[k])rutasMap[k]=c.ruta.trim();
   });
   const rutasUnicas=Object.values(rutasMap).sort();
   sel.innerHTML='<option value="">— Todas las rutas —</option>'+
-    rutasUnicas.map(r=>`<option value="${normalizarRuta(r)}">${r} (${D.clientes.filter(c=>normalizarRuta(c.ruta)===normalizarRuta(r)).length} clientes)</option>`).join('');
+    rutasUnicas.map(r=>`<option value="${normalizarRuta(r)}">${r} (${aqClientesActivosMapa().filter(c=>normalizarRuta(c.ruta)===normalizarRuta(r)).length} clientes)</option>`).join('');
   
   const rv2=document.getElementById('r-vehiculo2');
   const re2=document.getElementById('r-empleado2');
@@ -11198,12 +11204,12 @@ function cargarClientesPorRuta(){
     
     Object.values(gmMarkers).forEach(m=>{if(m.setMap)m.setMap(null);});
     gmMarkers={};
-    D.clientes.filter(c=>c.lat&&c.lng).forEach(c=>{estadosParadas[c.id]='pendiente';addGmMarker(c);});
+    aqClientesActivosMapa().filter(c=>c.lat&&c.lng).forEach(c=>{estadosParadas[c.id]='pendiente';addGmMarker(c);});
     return;
   }
   
-  const todosRuta = D.clientes.filter(c=>normalizarRuta(c.ruta)===ruta&&c.lat&&c.lng);
-  const sinGps = D.clientes.filter(c=>normalizarRuta(c.ruta)===ruta&&(!c.lat||!c.lng));
+  const todosRuta = aqClientesActivosMapa().filter(c=>normalizarRuta(c.ruta)===ruta&&c.lat&&c.lng);
+  const sinGps = aqClientesActivosMapa().filter(c=>normalizarRuta(c.ruta)===ruta&&(!c.lat||!c.lng));
   
   const pendientes = todosRuta.filter(c=>diasDesdeUltimaVenta(c.id)>=INTERVALO_VISITA_DIAS);
   const recientes = todosRuta.filter(c=>diasDesdeUltimaVenta(c.id)<INTERVALO_VISITA_DIAS);
@@ -11223,7 +11229,7 @@ function cargarClientesPorRuta(){
   
   Object.values(gmMarkers).forEach(m=>{if(m.setMap)m.setMap(null);});
   gmMarkers={};
-  D.clientes.filter(c=>c.lat&&c.lng).forEach(c=>{
+  aqClientesActivosMapa().filter(c=>c.lat&&c.lng).forEach(c=>{
     estadosParadas[c.id] = c.ruta===ruta ? 'enRuta' : 'pendiente';
     addGmMarker(c);
   });
@@ -11293,7 +11299,7 @@ function clearRutaForm(){
   rutaParadasIds=[];renderRutaParadasLista();
   document.getElementById('r-nombre').value='';document.getElementById('r-fecha').value=hoy();
   if(gmDirectionsRenderer)gmDirectionsRenderer.setDirections({routes:[]});rutaLineasActiva=false;
-  D.clientes.filter(c=>c.lat&&c.lng).forEach(c=>{estadosParadas[c.id]='pendiente';actualizarColorMarker(c.id);});
+  aqClientesActivosMapa().filter(c=>c.lat&&c.lng).forEach(c=>{estadosParadas[c.id]='pendiente';actualizarColorMarker(c.id);});
 }
 function fillRutaSelects(){
   document.getElementById('r-vehiculo').innerHTML='<option value="">— Sin asignar —</option>'+D.vehiculos.map(v=>`<option value="${v.id}">${v.nombre}</option>`).join('');
@@ -11593,9 +11599,9 @@ async function aqAbrirEditarRuta(rid){
 }
 
 async function verRutaEnMapa(rid){
-  const{data:ruta}=await sb.from('rutas').select('*,ruta_paradas(orden,estado,cliente_id,clientes(id,nombre,lat,lng,direccion))').eq('id',rid).single();
+  const{data:ruta}=await sb.from('rutas').select('*,ruta_paradas(orden,estado,cliente_id,clientes(id,nombre,lat,lng,direccion,archivado_en))').eq('id',rid).single();
   if(!ruta)return;
-  const paradas=(ruta.ruta_paradas||[]).sort((a,b)=>a.orden-b.orden);
+  const paradas=(ruta.ruta_paradas||[]).filter(p=>p.clientes&&!p.clientes.archivado_en).sort((a,b)=>a.orden-b.orden);
   paradas.forEach(p=>{if(p.clientes?.id){estadosParadas[p.clientes.id]=p.estado==='Visitado'?'visitado':'enRuta';actualizarColorMarker(p.clientes.id);}});
   const puntos=paradas.filter(p=>p.clientes?.lat&&p.clientes?.lng).map(p=>({lat:parseFloat(p.clientes.lat),lng:parseFloat(p.clientes.lng)}));
   if(!puntos.length){showNotif('Sin ubicaciones GPS en esta ruta','#e65100');return;}
@@ -17193,9 +17199,9 @@ function buscarEnMapa(q){
   if(!q.trim()){dd.style.display='none';return;}
   const ql=normalizar(q);
   // Buscar clientes
-  const clientes=D.clientes.filter(c=>normalizar(c.nombre).includes(ql)&&c.lat&&c.lng).slice(0,6);
+  const clientes=aqClientesActivosMapa().filter(c=>normalizar(c.nombre).includes(ql)&&c.lat&&c.lng).slice(0,6);
   // Buscar rutas únicas
-  const rutasMap={};D.clientes.filter(c=>c.ruta&&normalizar(c.ruta).includes(ql)).forEach(c=>{const k=normalizarRuta(c.ruta);if(!rutasMap[k])rutasMap[k]=c.ruta.trim();});const rutas=Object.values(rutasMap).slice(0,4);
+  const rutasMap={};aqClientesActivosMapa().filter(c=>c.ruta&&normalizar(c.ruta).includes(ql)).forEach(c=>{const k=normalizarRuta(c.ruta);if(!rutasMap[k])rutasMap[k]=c.ruta.trim();});const rutas=Object.values(rutasMap).slice(0,4);
   if(!clientes.length&&!rutas.length){
     dd.innerHTML='<div style="padding:10px;text-align:center;color:var(--gris);font-size:12px">Sin resultados</div>';
     dd.style.display='block';return;
@@ -17204,7 +17210,7 @@ function buscarEnMapa(q){
   if(rutas.length){
     html+=`<div style="padding:5px 12px;font-size:10px;font-weight:700;color:var(--gris);text-transform:uppercase;background:#f8f9fa">Rutas</div>`;
     html+=rutas.map(r=>{
-      const cant=D.clientes.filter(c=>c.ruta===r).length;
+      const cant=aqClientesActivosMapa().filter(c=>c.ruta===r).length;
       return`<div onclick="centrarEnRuta('${r}')" style="padding:9px 14px;cursor:pointer;border-bottom:1px solid #f0f0f0;display:flex;align-items:center;gap:8px" onmouseenter="this.style.background='var(--azulc)'" onmouseleave="this.style.background=''">
         <span style="font-size:16px">🛣</span>
         <div style="flex:1"><div style="font-size:12px;font-weight:600">${r}</div><div style="font-size:11px;color:var(--gris)">${cant} clientes</div></div>
@@ -17224,7 +17230,7 @@ function buscarEnMapa(q){
 }
 
 function centrarEnCliente(cid){
-  const c=D.clientes.find(x=>x.id===cid);
+  const c=aqClientesActivosMapa().find(x=>x.id===cid);
   if(!c||!c.lat||!c.lng)return;
   if(gmMap){gmMap.panTo({lat:parseFloat(c.lat),lng:parseFloat(c.lng)});gmMap.setZoom(17);}
   // Abrir info window
@@ -17234,7 +17240,7 @@ function centrarEnCliente(cid){
 }
 
 function centrarEnRuta(ruta){
-  const clientes=D.clientes.filter(c=>normalizarRuta(c.ruta)===normalizarRuta(ruta)&&c.lat&&c.lng);
+  const clientes=aqClientesActivosMapa().filter(c=>normalizarRuta(c.ruta)===normalizarRuta(ruta)&&c.lat&&c.lng);
   if(!clientes.length||!gmMap)return;
   const bounds=new google.maps.LatLngBounds();
   clientes.forEach(c=>bounds.extend({lat:parseFloat(c.lat),lng:parseFloat(c.lng)}));
@@ -17261,7 +17267,7 @@ function usarUbicacionEnEdicion(){
     if(confirm('¿Usar tu ubicación actual para '+( c?.nombre||'este cliente')+'?\nLat: '+lat+'\nLng: '+lng)){
       sb.from('clientes').update({lat:parseFloat(lat),lng:parseFloat(lng)}).eq('id',gmEditandoUbicacion).then(async()=>{
         await loadLight();
-        D.clientes.filter(c=>c.lat&&c.lng).forEach(c=>addGmMarker(c));
+        aqClientesActivosMapa().filter(c=>c.lat&&c.lng).forEach(c=>addGmMarker(c));
         showNotif('✅ Ubicación actualizada','#2e7d32');
         gmEditandoUbicacion=null;
         gmMap.setOptions({draggableCursor:''});

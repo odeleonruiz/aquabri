@@ -159,3 +159,48 @@
     }
   });
 })();
+
+
+(() => {
+ const pop=document.getElementById('aq-transfer-pop');
+ if(!pop)return;
+ let cached=null;
+ async function data(){
+   if(cached)return cached;
+   const {data,error}=await sb.from('aq_tarjeta_transferencias').select('titular,numero,tipo,moneda,qr_payload').eq('id',2).maybeSingle();
+   if(error||!data?.qr_payload)throw Error('QR no disponible');
+   return cached=data;
+ }
+ function panel(bank=false){
+   const box=document.createElement('section');
+   box.style.cssText='background:#fff;color:#222;border:1px solid #d8e2ec;border-radius:12px;padding:12px;margin:8px 0;text-align:center;';
+   const heading=document.createElement('strong'); heading.textContent='Zigi · Banco Industrial'; heading.style.cssText='display:block;color:#5627a8;font-size:19px';box.append(heading);
+   const status=document.createElement('div'); status.textContent='Cargando QR…';box.append(status);
+   const image=document.createElement('img');image.alt='QR de pago Zigi';image.style.cssText='display:none;width:220px;max-width:100%;height:auto;margin:8px auto;image-rendering:pixelated';box.append(image);
+   const info=document.createElement('div');box.append(info);
+   const copy=document.createElement('button');copy.type='button';copy.className='btn';copy.textContent='Copiar cuenta Zigi';copy.hidden=true;box.append(copy);
+   const note=document.createElement('small');note.style.display='block';note.textContent='Verificá el ingreso antes de finalizar la venta.';box.append(note);
+   if(!bank){const bi=document.createElement('button');bi.type='button';bi.className='btn';bi.textContent='Ver cuentas bancarias';bi.style.marginTop='6px';bi.onclick=()=>document.querySelector('[data-aqt-open]')?.click();box.append(bi);}
+   let loading=false;
+   box.load=async()=>{if(loading)return;loading=true;try{
+      const d=await data();const qr=qrcode(0,'M');qr.addData(d.qr_payload);qr.make();
+      image.src=qr.createDataURL(6,24);image.style.display='block';
+      info.textContent=d.titular+' · '+d.numero+' · '+d.tipo+' · GTQ';
+      copy.hidden=false;copy.onclick=async()=>{try{await navigator.clipboard.writeText(d.numero);status.textContent='Cuenta copiada';}catch{status.textContent=d.numero;}};
+      status.textContent='';
+   }catch{status.textContent='No se pudo cargar el QR. Usá los datos bancarios o volvé a intentar.';}finally{loading=false;}};
+   return box;
+ }
+ const bank=panel(true);pop.append(bank); 
+ new MutationObserver(()=>{if(pop.open){cached=null;bank.load();}}).observe(pop,{attributes:true,attributeFilter:['open']});
+ for(const [id,totalId] of [['pos-medio-pago','pos-total'],['v-medio-pago','cart-total']]){
+   const select=document.getElementById(id);if(!select)continue;
+   const box=panel();const amount=document.createElement('div');amount.style.fontWeight='bold';box.prepend(amount);
+   box.style.display='none';select.parentElement.after(box);
+   let previous=false;
+   const sync=()=>{const visible=select.value==='transferencia'&&!(id==='v-medio-pago'&&document.getElementById('v-credito')?.value==='1');box.style.display=visible?'block':'none';if(visible){amount.textContent=document.getElementById(totalId)?.textContent||'';if(!previous)box.load();}previous=visible;};
+   select.addEventListener('change',sync);const total=document.getElementById(totalId);if(total)new MutationObserver(sync).observe(total,{childList:true,characterData:true,subtree:true});
+   document.getElementById('btn-credito')?.addEventListener('click',()=>queueMicrotask(sync));
+   setInterval(()=>{if(previous!== (select.value==='transferencia'&&!(id==='v-medio-pago'&&document.getElementById('v-credito')?.value==='1')))sync();},350);
+ }
+})();

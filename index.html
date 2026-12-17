@@ -4353,7 +4353,7 @@ function startApp(){
   else{document.getElementById('sb-ufb').textContent=(CU.nombre||'J')[0].toUpperCase();document.getElementById('sb-ufb').style.display='';}
   applyPerms();initDates();
   const lastPage=localStorage.getItem('aqb_page')||'inicio';
-  const allowed=PERMS[CU?.rol]||['inicio'];
+  const allowed=aqPermisosNavegacion();
   goPage(allowed.includes(lastPage)?lastPage:'inicio');
   setTimeout(initNotificaciones,1000);
   if(window.innerWidth<=768){document.getElementById('sidebar').classList.add('hidden');document.getElementById('main-wrap').classList.add('full');}
@@ -4395,8 +4395,18 @@ function applyPerms(){const customP=CU?.permisos_custom?JSON.parse(CU.permisos_c
 if(customP&&allowed.includes('vehiculos')&&!allowed.includes('cargas')){allowed=[...allowed,'cargas'];}if(CU&&CU.rol==='jefe'&&!allowed.includes('clientes-empleado')){allowed=[...allowed,'clientes-empleado'];}if(CU&&['vendedor','vendedor_editor'].includes(CU.rol)){allowed=allowed.filter(p=>p!=='reportes');}if(!customP&&CU?.id)_permisosCustom[CU.id]=allowed;document.querySelectorAll('.sb-btn[data-page]').forEach(b=>{b.style.display=allowed.includes(b.dataset.page)?'':'none';});actualizarVisibilidadEnvasesVenta();}
 const PT={"caja":"Caja","inicio":"Inicio","chat":"Chat","puntos":"Puntos","ahorro":"Ahorro","ventas":"Ventas","clientes":"Clientes","creditos":"Créditos / Deudas","mapa":"Mapa de Rutas","inventario":"Inventario","envases":"Envases","activos":"Activos / Exhibidores","facturas":"Facturas Proveedores","vehiculos":"Vehículos","cargas":"Cargas","gastos":"Gastos","metas":"Metas","reportes":"Reportes","rrhh":"RRHH","comisiones":"Comisiones","clientes-empleado":"Clientes por empleado","usuarios":"Usuarios","config":"Configuración"};
 
+function aqPermisosNavegacion(){
+  const fallback=PERMS[CU?.rol]||['inicio'];
+  let custom=null;
+  try{custom=CU?.permisos_custom?JSON.parse(CU.permisos_custom):null;}catch(e){}
+  let allowed=Array.isArray(custom)?[...custom]:[...fallback];
+  if(Array.isArray(custom)&&allowed.includes('vehiculos')&&!allowed.includes('cargas'))allowed.push('cargas');
+  if(CU?.rol==='jefe'&&!allowed.includes('clientes-empleado'))allowed.push('clientes-empleado');
+  if(['vendedor','vendedor_editor'].includes(CU?.rol))allowed=allowed.filter(p=>p!=='reportes');
+  return allowed;
+}
 async function goPage(p){
-  const allowed=PERMS[CU?.rol]||['inicio'];
+  const allowed=aqPermisosNavegacion();
   if(!allowed.includes(p)){showNotif('Sin permiso','#c62828');return;}
   // Bloqueo operativo: no comenzar ventas de un nuevo día con el cierre anterior pendiente.
   if(p==='ventas'){

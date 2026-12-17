@@ -16967,7 +16967,7 @@ function filtrarProductosVenta(q){
 
 // AQUABRI · reglas de venta: productos normales directos; ajustes manuales solo jefe.
 function aqEsJefePrecio(){return !!CU&&CU.rol==='jefe';}
-function aqPuedeCambiarPrecioVenta(){return !!CU&&['jefe','vendedor','vendedor_editor'].includes(String(CU.rol||'').toLowerCase());}
+function aqPuedeCambiarPrecioVenta(){return !!CU&&(['jefe','vendedor','vendedor_editor'].includes(String(CU.rol||'').toLowerCase())||(CU.rol==='inventario'&&aqPermisosNavegacion().includes('ventas')));}
 function aqActualizarPermisosDescuento(){
  const jefe=aqEsJefePrecio();
  ['v-descg','pos-descg','np-descg'].forEach(id=>{

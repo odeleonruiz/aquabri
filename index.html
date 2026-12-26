@@ -2982,6 +2982,17 @@ document.addEventListener('DOMContentLoaded',()=>{
 </div>
 
 <!-- Modal Cobrar/Entregar Pedido -->
+<div class="modal-ov" id="modal-comprobante-pendiente">
+ <div class="modal" style="max-width:420px">
+  <div class="modal-title">🧾 Comprobante del pedido</div>
+  <div id="aq-comprobante-pendiente-resumen" style="padding:12px;border:1px solid #bbdefb;border-radius:10px;background:#fff"></div>
+  <div class="mfoot" style="gap:8px">
+   <button class="btn" onclick="closeModal('modal-comprobante-pendiente')">Cerrar</button>
+   <button class="btn bs" id="aq-comprobante-pendiente-entregar">✅ Entregar</button>
+  </div>
+ </div>
+</div>
+
 <div class="modal-ov" id="modal-entregar-pedido">
  <div class="modal" style="max-width:380px">
   <div class="modal-title">✅ Confirmar entrega</div>
@@ -11363,6 +11374,33 @@ async function aqConsultarPedidosPendientes(ventaId=null){
   if(Number(CU?.id)!==uid||(localStorage.getItem('aqb_token')||'')!==token)throw Error('La sesión cambió');
   return data;
 }
+function aqPedidoProductosHtml(v,importes=false){
+  const items=Array.isArray(v.venta_items)?v.venta_items:[];
+  if(!items.length)return '<div style="font-size:12px;color:#c62828;padding:5px 0">Sin productos registrados. Verifica el pedido.</div>';
+  return items.map(i=>{
+    const cant=Number(i.cant)||0,bonif=Number(i.bonif_cant)||0;
+    const fila='<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #e3f2fd;font-size:13px"><span><b>'+cant+' ×</b> '+aqEsc(i.nombre||'Producto')+'</span>'+(importes?'<b>'+fQ((Number(i.precio)-Number(i.descuento||0))*cant)+'</b>':'')+'</div>';
+    const extra=bonif>0?'<div style="font-size:12px;color:#2e7d32;padding:4px 0"><b>+ '+bonif+' ×</b> '+aqEsc(i.bonif_nombre||i.nombre||'Producto')+' (bonificado)</div>':'';
+    return fila+extra;
+  }).join('');
+}
+function aqPedidoComprobanteHtml(v){
+  return '<div style="font-weight:800;font-size:16px">'+aqEsc(v.nombre_mostrador||v.clientes?.nombre||'Mostrador')+'</div>'
+  +'<div style="font-size:12px;color:var(--gris);padding:3px 0 8px">Pedido #'+Number(v.id)+(v.numero_factura?' · Factura #'+aqEsc(v.numero_factura):'')+' · '+aqEsc(v.fecha)+'<br>'+aqEsc(v.entrega||'')+'</div>'
+  +'<div style="padding:3px 0 7px;font-weight:700;color:#e65100">Pendiente de entregar</div>'
+  +aqPedidoProductosHtml(v,true)
+  +(Number(v.desc_gral)>0?'<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:12px">Descuento general <b>'+fQ(v.desc_gral)+'</b></div>':'')
+  +'<div style="display:flex;justify-content:space-between;font-weight:800;font-size:16px;padding-top:10px">Total del pedido <span style="color:var(--azul)">'+fQ(v.total)+'</span></div>';
+}
+async function aqVerComprobantePendiente(ventaId){
+  let v;
+  try{[v]=await aqConsultarPedidosPendientes(Number(ventaId));}
+  catch(e){showNotif('No se pudo consultar el comprobante. '+e.message,'#c62828');return;}
+  if(!v){renderPedidosPendientesVentas();showNotif('El pedido ya no está disponible.','#e65100');return;}
+  document.getElementById('aq-comprobante-pendiente-resumen').innerHTML=aqPedidoComprobanteHtml(v);
+  document.getElementById('aq-comprobante-pendiente-entregar').onclick=()=>{closeModal('modal-comprobante-pendiente');abrirEntregarPedido(Number(v.id));};
+  openModal('modal-comprobante-pendiente');
+}
 async function renderPedidosPendientesVentas(){
   const secuencia=++aqPendientesConsulta;
   const permitido=CU&&['jefe','vendedor','vendedor_editor'].includes(CU.rol);
@@ -11375,13 +11413,19 @@ async function renderPedidosPendientesVentas(){
     const pend=await aqConsultarPedidosPendientes();
     if(secuencia!==aqPendientesConsulta)return;
     html=pend.length?pend.map(v=>`
-      <div style="display:flex;align-items:center;gap:7px;padding:8px 0;border-bottom:1px solid #eee">
-        <div style="flex:1;min-width:0">
-          <div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${aqEsc(v.nombre_mostrador||v.clientes?.nombre||'Mostrador')}</div>
-          <div style="font-size:10px;color:var(--gris)">${aqEsc(v.fecha)} · ${fQ(v.total)}</div>
+      <div style="padding:10px 0;border-bottom:1px solid #ddd">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+          <div style="flex:1;min-width:0">
+            <div style="font-size:14px;font-weight:800;overflow-wrap:anywhere">${aqEsc(v.nombre_mostrador||v.clientes?.nombre||'Mostrador')}</div>
+            <div style="font-size:11px;color:var(--gris)">#${Number(v.id)} · ${aqEsc(v.fecha)} · <b>${fQ(v.total)}</b></div>
+          </div>
+          ${sBadge(v.estado)}
         </div>
-        ${sBadge(v.estado)}
-        <button class="btn bs bsm" style="padding:8px 10px;min-height:34px" onclick="abrirEntregarPedido(${Number(v.id)})">✅ Entregar</button>
+        <div style="margin:6px 0">${aqPedidoProductosHtml(v)}</div>
+        <div style="display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap">
+          <button class="btn bp bsm" style="padding:8px 10px;min-height:36px" onclick="aqVerComprobantePendiente(${Number(v.id)})">🧾 Comprobante</button>
+          <button class="btn bs bsm" style="padding:8px 10px;min-height:36px" onclick="abrirEntregarPedido(${Number(v.id)})">✅ Entregar</button>
+        </div>
       </div>`).join(''):'<div class="tmuted" style="font-size:12px">No hay pedidos pendientes de entregar.</div>';
   }catch(e){
     if(secuencia!==aqPendientesConsulta||!CU)return;
@@ -18793,10 +18837,7 @@ async function abrirEntregarPedido(ventaId){
  if(!v){renderPedidosPendientesVentas();showNotif('Este pedido ya fue entregado o no está disponible para tu cuenta.','#e65100');return;}
  if(!['Pendiente','Preparando','En Camino'].includes(v.estado)){await loadLight();renderHistorial();showNotif('El pedido ya no está pendiente; revisa el historial','#e65100');return;}
  const resumen=document.getElementById('ep-resumen');
- resumen.innerHTML='<div style="font-weight:700;font-size:14px">'+aqEsc(v.nombre_mostrador||v.clientes?.nombre||'Mostrador')+'</div>'
- +'<div style="font-size:12px;color:var(--gris)">Pedido #'+v.id+' · '+aqEsc(v.fecha)+'</div>'
- +(v.venta_items||[]).map(i=>'<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid #e3f2fd"><span>'+aqEsc(i.nombre)+' ×'+Number(i.cant)+'</span><span>'+fQ((Number(i.precio)-Number(i.descuento||0))*Number(i.cant))+'</span></div>').join('')
- +'<div style="display:flex;justify-content:space-between;font-weight:700;margin-top:6px;font-size:14px"><span>Total</span><span style="color:var(--azul)">'+fQ(v.total)+'</span></div>';
+ resumen.innerHTML=aqPedidoComprobanteHtml(v);
  document.getElementById('ep-total').value=Number(v.total).toFixed(2);
  document.getElementById('ep-pagado').value='0';
  document.getElementById('ep-pagado').max=Number(v.total).toFixed(2);

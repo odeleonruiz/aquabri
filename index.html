@@ -4429,6 +4429,10 @@ async function goPage(p){
     setTimeout(actualizarPanelRutaVentas,500);
     fillRutaSelectVentas();
     renderPedidosPendientesVentas();
+    if(window._pedidosPendRefresh)clearInterval(window._pedidosPendRefresh);
+    window._pedidosPendRefresh=setInterval(()=>{
+      if(!document.hidden&&CU&&document.getElementById('page-ventas')?.classList.contains('active'))renderPedidosPendientesVentas();
+    },15000);
     // Jefe: auto-refresh rutas
     if(SOLO_JEFE.includes(CU?.rol)){
       if(window._rutasRefreshInterval)clearInterval(window._rutasRefreshInterval);
@@ -4439,6 +4443,7 @@ async function goPage(p){
       },30000);
     }
   } else {
+    if(window._pedidosPendRefresh){clearInterval(window._pedidosPendRefresh);window._pedidosPendRefresh=null;}
     if(window._rutasRefreshInterval){clearInterval(window._rutasRefreshInterval);window._rutasRefreshInterval=null;}
     if(window._mapaRefreshInterval){clearInterval(window._mapaRefreshInterval);window._mapaRefreshInterval=null;}
   }
@@ -11349,23 +11354,42 @@ async function saveRuta(){
   clearRutaForm();renderRutas();showNotif('Ruta creada ✅');
 }
 
-function renderPedidosPendientesVentas(){
-  const pend=D.ventas.filter(v=>v.estado==='Pendiente'||v.estado==='En Camino').sort((a,b)=>a.fecha.localeCompare(b.fecha));
-  const html=pend.length?pend.slice(0,15).map(v=>`
-    <div style="display:flex;align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid #eee">
-      <div style="flex:1;min-width:0">
-        <div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${v.nombre_mostrador||v.clientes?.nombre||'Mostrador'}</div>
-        <div style="font-size:10px;color:var(--gris)">${v.fecha} · ${fQ(v.total)}</div>
-      </div>
-      ${sBadge(v.estado)}
-      <button class="btn bs bsm" style="padding:4px 7px" onclick="abrirEntregarPedido(${v.id})">✅ Entregar</button>
-    </div>`).join(''):'';
-  ['v-pedidos-pend-lista','pos-pedidos-pend-lista'].forEach(id=>{
-    const el=document.getElementById(id);if(el)el.innerHTML=html;
-  });
-  ['v-pedidos-pend-box','pos-pedidos-pend-box'].forEach(id=>{
-    const box=document.getElementById(id);if(box)box.style.display=pend.length?'':'none';
-  });
+let aqPendientesConsulta=0;
+async function aqConsultarPedidosPendientes(ventaId=null){
+  const uid=Number(CU?.id)||0,token=localStorage.getItem('aqb_token')||'';
+  if(!uid||!token)throw Error('Sesión no disponible');
+  const {data,error}=await sb.rpc('aq_pedidos_pendientes_v1',{p_token:token,p_uid:uid,p_venta:ventaId});
+  if(error||!Array.isArray(data))throw Error(error?.message||'No se pudieron consultar los pendientes');
+  if(Number(CU?.id)!==uid||(localStorage.getItem('aqb_token')||'')!==token)throw Error('La sesión cambió');
+  return data;
+}
+async function renderPedidosPendientesVentas(){
+  const secuencia=++aqPendientesConsulta;
+  const permitido=CU&&['jefe','vendedor','vendedor_editor'].includes(CU.rol);
+  if(!permitido){
+    ['v-pedidos-pend-box','pos-pedidos-pend-box'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display='none';});
+    return;
+  }
+  let html;
+  try{
+    const pend=await aqConsultarPedidosPendientes();
+    if(secuencia!==aqPendientesConsulta)return;
+    html=pend.length?pend.map(v=>`
+      <div style="display:flex;align-items:center;gap:7px;padding:8px 0;border-bottom:1px solid #eee">
+        <div style="flex:1;min-width:0">
+          <div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${aqEsc(v.nombre_mostrador||v.clientes?.nombre||'Mostrador')}</div>
+          <div style="font-size:10px;color:var(--gris)">${aqEsc(v.fecha)} · ${fQ(v.total)}</div>
+        </div>
+        ${sBadge(v.estado)}
+        <button class="btn bs bsm" style="padding:8px 10px;min-height:34px" onclick="abrirEntregarPedido(${Number(v.id)})">✅ Entregar</button>
+      </div>`).join(''):'<div class="tmuted" style="font-size:12px">No hay pedidos pendientes de entregar.</div>';
+  }catch(e){
+    if(secuencia!==aqPendientesConsulta||!CU)return;
+    console.warn('Error consultando pedidos pendientes',e);
+    html='<div style="font-size:12px;color:#c62828">No se pudieron consultar los pendientes. <button class="btn bsm" onclick="renderPedidosPendientesVentas()">Reintentar</button></div>';
+  }
+  ['v-pedidos-pend-lista','pos-pedidos-pend-lista'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=html;});
+  ['v-pedidos-pend-box','pos-pedidos-pend-box'].forEach(id=>{const box=document.getElementById(id);if(box)box.style.display='';});
 }
 const DIAS_SEMANA_ES=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 window._rutaVentasSel={v:undefined,pos:undefined}; // undefined = todavía no se decidió (usar la de hoy si hay)
@@ -15935,10 +15959,12 @@ async function asignarPedido(ventaId, clienteId){
   openModal('modal-asignar');
 }
 async function confirmarAsignacion(ventaId,empleadoId,empleadoNombre){
-  await sb.from('ventas').update({
+  if(CU?.rol!=='jefe')throw Error('Solo Jefe puede asignar pedidos');
+  const {data,error}=await sb.from('ventas').update({
     estado:'Preparando',
-    notas:'Asignado a: '+empleadoNombre
-  }).eq('id',ventaId);
+    aq_pedido_asignado_empleado_id:empleadoId
+  }).eq('id',ventaId).in('estado',['Pendiente','Preparando','En Camino']).select('id').maybeSingle();
+  if(error||!data)throw Error(error?.message||'El pedido ya no está pendiente');
   // Notificar al empleado asignado
   if(empleadoId){
     const emp=D.empleados.find(e=>e.id===empleadoId);
@@ -15952,7 +15978,7 @@ async function confirmarAsignacion(ventaId,empleadoId,empleadoNombre){
     }
   }
   await loadAll();
-  renderHistorial();
+  renderHistorial();renderPedidosPendientesVentas();
   showNotif(`✅ Pedido #${ventaId} asignado a ${empleadoNombre}`);
   
   const emp=D.empleados.find(e=>e.id===empleadoId);
@@ -18761,8 +18787,10 @@ function aqActualizarEntregaPago(){
 }
 async function abrirEntregarPedido(ventaId){
  if(aqEntregaGuardando)return;
- const {data:v,error}=await sb.from('ventas').select('*,clientes(nombre),venta_items(*)').eq('id',Number(ventaId)).single();
- if(error||!v){showNotif('No se pudo consultar el pedido','#c62828');return;}
+ let v;
+ try{[v]=await aqConsultarPedidosPendientes(Number(ventaId));}
+ catch(e){showNotif('No se pudo consultar el pedido. '+e.message,'#c62828');return;}
+ if(!v){renderPedidosPendientesVentas();showNotif('Este pedido ya fue entregado o no está disponible para tu cuenta.','#e65100');return;}
  if(!['Pendiente','Preparando','En Camino'].includes(v.estado)){await loadLight();renderHistorial();showNotif('El pedido ya no está pendiente; revisa el historial','#e65100');return;}
  const resumen=document.getElementById('ep-resumen');
  resumen.innerHTML='<div style="font-weight:700;font-size:14px">'+aqEsc(v.nombre_mostrador||v.clientes?.nombre||'Mostrador')+'</div>'

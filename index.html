@@ -11421,8 +11421,7 @@ async function renderPedidosPendientesVentas(){
           </div>
           ${sBadge(v.estado)}
         </div>
-        <div style="margin:6px 0">${aqPedidoProductosHtml(v)}</div>
-        <div style="display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap">
+        <div style="display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px">
           <button class="btn bp bsm" style="padding:8px 10px;min-height:36px" onclick="aqVerComprobantePendiente(${Number(v.id)})">🧾 Comprobante</button>
           <button class="btn bs bsm" style="padding:8px 10px;min-height:36px" onclick="abrirEntregarPedido(${Number(v.id)})">✅ Entregar</button>
         </div>

@@ -76,20 +76,49 @@
     registros.replaceChildren();
     if (!items.length) {
       const vacio = document.createElement('p');
-      vacio.textContent = 'Sin marcaciones para esta fecha.';
+      vacio.textContent = 'Sin personal para esta fecha.';
       registros.append(vacio);
       return;
     }
-    for (const item of items) {
-      const fila = document.createElement('div');
-      fila.className = 'aq-asistencia-fila';
-      const nombre = document.createElement('strong');
-      nombre.textContent = item.nombre;
-      const horas = document.createElement('span');
-      horas.textContent = `Entrada ${hora.format(new Date(item.entrada))} · ${item.salida ? 'Salida ' + hora.format(new Date(item.salida)) : 'Salida pendiente'}`;
-      fila.append(nombre, horas);
-      registros.append(fila);
+    const aviso = document.createElement('p');
+    aviso.textContent = 'Sin marca no significa ausencia. Las tardanzas se registran en minutos, sin descuentos salariales.';
+    aviso.style.cssText = 'font-size:12px;margin-top:12px';
+    const cont = document.createElement('div');
+    cont.style.cssText = 'overflow-x:auto;margin:8px 0 12px';
+    const tabla = document.createElement('table');
+    tabla.style.cssText = 'width:100%;font-size:12px;border-collapse:collapse;text-align:left';
+    const encabezado = tabla.createTHead().insertRow();
+    for (const nombre of ['Empleado','Entrada','Salida','Tarde (min)']) {
+      const th=document.createElement('th');th.textContent=nombre;
+      th.style.cssText='padding:7px 4px;border-bottom:1px solid #8096aa80';encabezado.append(th);
     }
+    const cuerpo=tabla.createTBody();
+    for (const item of items) {
+      const fila=cuerpo.insertRow();
+      const celda=(texto)=>{const td=fila.insertCell();td.textContent=texto;td.style.cssText='padding:8px 4px;border-bottom:1px solid #8096aa60;vertical-align:middle';return td;};
+      celda(item.nombre);
+      celda(item.entrada ? hora.format(new Date(item.entrada)) : 'Sin marca');
+      celda(item.salida ? hora.format(new Date(item.salida)) : '—');
+      const tardanza=celda('');
+      const entrada=document.createElement('input');
+      entrada.type='number';entrada.min='0';entrada.max='1440';entrada.step='1';entrada.inputMode='numeric';
+      entrada.placeholder='—';entrada.value=item.minutos_tarde == null ? '' : String(item.minutos_tarde);
+      entrada.setAttribute('aria-label','Minutos de tardanza de '+item.nombre);
+      entrada.style.cssText='width:52px;max-width:100%';
+      const guardarBtn=document.createElement('button');guardarBtn.type='button';guardarBtn.textContent='💾';guardarBtn.className='btn bsm';
+      guardarBtn.title='Guardar tardanza';guardarBtn.setAttribute('aria-label','Guardar tardanza de '+item.nombre);
+      const valido=()=>entrada.value.trim()!=='' && Number.isInteger(Number(entrada.value)) && Number(entrada.value)>=0 && Number(entrada.value)<=1440;
+      guardarBtn.disabled=!valido();
+      entrada.addEventListener('input',()=>{guardarBtn.disabled=!valido();});
+      guardarBtn.addEventListener('click',()=>{
+        if(!valido() || !esJefe())return;
+        const dia=fecha.value || fechaGT(), minutos=Number(entrada.value);
+        void guardar(()=>rpc('aq_asistencia_control_tardanzas_v1',{p_fecha:dia,p_empleado:item.empleado_id,p_minutos:minutos}),()=>showNotif('Tardanza registrada'));
+      });
+      tardanza.append(entrada,guardarBtn);
+    }
+    cont.append(tabla);
+    registros.append(aviso,cont);
   }
 
   async function actualizar({inicial = false, informe = false} = {}) {
@@ -106,7 +135,11 @@
       if (CU?.id !== usuarioConsulta) return;
       estado = respuesta;
       if (!fecha.value) fecha.value = estado.hoy;
-      if (fechaInforme) mostrarRegistros(estado.registros);
+      if (fechaInforme) {
+        const control=await rpc('aq_asistencia_control_tardanzas_v1',{p_fecha:fechaInforme});
+        if (CU?.id !== usuarioConsulta || !esJefe()) return;
+        mostrarRegistros(control);
+      }
       mensaje.textContent = '';
       renderizar();
       return true;

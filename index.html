@@ -3277,6 +3277,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         </div>
       </div>
       <div id="cal-pagos-body"></div>
+      <div id="cal-pagos-adicionales" aria-live="polite" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--borde,#d6e4eb)"></div>
     </div>
     <div class="card" style="margin-bottom:12px">
       <div class="card-title">📋 Registrar Ausencia</div>
@@ -15585,6 +15586,83 @@ async function ponerAlDia(empId,montoPago){
   await loadAll();renderCalPagos();showNotif('✅ '+emp.nombre+' puesto al día');
 }
 
+let aqCalPagosExtrasSec=0;
+async function aqRenderCalPagosAdicionales(mes){
+  const el=document.getElementById('cal-pagos-adicionales');if(!el)return;
+  const seq=++aqCalPagosExtrasSec;
+  const titulo='<div style="font-size:12px;font-weight:700;color:var(--azul);margin-bottom:8px">💼 Comisiones e incentivos pagados</div>';
+  el.innerHTML=titulo+'<p class="tmuted" style="font-size:11px">Consultando pagos del mes…</p>';
+  const rango=aqRangoMesHist(mes);
+  if(!rango||rango.inicio>hoy()){
+    el.innerHTML=titulo+'<p class="tmuted" style="font-size:11px">Sin pagos registrados en este mes.</p>';return;
+  }
+  const fin=rango.fin>hoy()?hoy():rango.fin;
+  const cents=v=>Math.round(Number(v||0)*100);
+  const fmt=v=>fQ(v/100);
+  const fechaGt=v=>{
+    const partes=new Intl.DateTimeFormat('es-GT',{timeZone:'America/Guatemala',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(v));
+    const p=Object.fromEntries(partes.map(x=>[x.type,x.value]));
+    return p.year+'-'+p.month+'-'+p.day;
+  };
+  async function cargarIncentivos(inicio,hasta){
+    const {data,error}=await sb.rpc('aq_control_incentivos_contable_v1',{...aqIncAuth(),p_desde:inicio,p_hasta:hasta});
+    if(error)throw error;
+    if(!data||!Array.isArray(data.ultimos_pagos)||data.pagos_realizados==null)throw new Error('No se confirmó el historial de incentivos');
+    const pagos=data.ultimos_pagos;
+    if(pagos.reduce((sum,p)=>sum+cents(p.monto),0)===cents(data.pagos_realizados))return pagos;
+    // La consulta devuelve hasta 25 pagos. Si faltan filas, dividir por fechas.
+    if(inicio===hasta)throw new Error('Historial de incentivos incompleto para '+inicio);
+    const a=Date.parse(inicio+'T00:00:00Z'),b=Date.parse(hasta+'T00:00:00Z');
+    const medio=a+Math.floor((b-a)/86400000/2)*86400000;
+    const corte=new Date(medio).toISOString().slice(0,10);
+    const posterior=new Date(medio+86400000).toISOString().slice(0,10);
+    const partes=await Promise.all([cargarIncentivos(inicio,corte),cargarIncentivos(posterior,hasta)]);
+    return partes.flat();
+  }
+  async function cargarComisiones(){
+    const pagos=[];
+    for(let offset=0;;offset+=500){
+      const {data,error}=await sb.from('pagos_comisiones').select('id,empleado_id,monto,fecha,notas')
+        .gte('fecha',rango.inicio).lte('fecha',fin).order('id',{ascending:true}).range(offset,offset+499);
+      if(error)throw error;
+      if(!Array.isArray(data))throw new Error('No se confirmó el historial de comisiones');
+      pagos.push(...data);
+      if(data.length<500)return pagos;
+    }
+  }
+  try{
+    const [comisiones,incentivos]=await Promise.all([cargarComisiones(),cargarIncentivos(rango.inicio,fin)]);
+    if(seq!==aqCalPagosExtrasSec)return;
+    const porEmpleado=new Map();
+    function acumular(id,tipo,monto,fecha){
+      const key=Number(id);if(!Number.isFinite(key)||key<=0)return;
+      if(!porEmpleado.has(key))porEmpleado.set(key,{comision:0,incentivo:0,fechasCom:new Set(),fechasInc:new Set()});
+      const p=porEmpleado.get(key);p[tipo]+=cents(monto);
+      if(fecha)(tipo==='comision'?p.fechasCom:p.fechasInc).add(fecha);
+    }
+    // La compensación por garrafones/otros ajustes no monetarios no es un desembolso.
+    comisiones.filter(p=>!String(p.notas||'').includes('[AQ-DESC-COM:')).forEach(p=>acumular(p.empleado_id,'comision',p.monto,p.fecha));
+    incentivos.forEach(p=>acumular(p.empleado_id,'incentivo',p.monto,p.pagado_en?fechaGt(p.pagado_en):''));
+    const filas=[...porEmpleado].filter(([,p])=>p.comision!==0||p.incentivo!==0).sort((a,b)=>{
+      const nombre=id=>D.empleados.find(e=>Number(e.id)===id)?.nombre||'Empleado #'+id;
+      return nombre(a[0]).localeCompare(nombre(b[0]),'es');
+    });
+    if(!filas.length){el.innerHTML=titulo+'<p class="tmuted" style="font-size:11px">Sin comisiones ni incentivos pagados en este mes.</p>';return;}
+    const fechas=f=>[...f].sort().map(x=>x.slice(8)+'/'+x.slice(5,7)).join(', ');
+    const celda=(n,f)=>n?'<b style="color:#2e7d32">✅ '+fmt(n)+'</b><br><small style="font-size:9px;color:var(--gris)">'+aqLimpiarTextoHist(fechas(f))+'</small>':'<span class="tmuted">—</span>';
+    const totalCom=filas.reduce((a,[,p])=>a+p.comision,0),totalInc=filas.reduce((a,[,p])=>a+p.incentivo,0);
+    el.innerHTML=titulo+
+      '<div class="tbl-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table style="font-size:11px;width:100%;border-collapse:collapse"><thead><tr style="background:var(--azulc,#e3f2fd)"><th>Empleado</th><th>Comisión</th><th>Incentivo</th><th>Total</th></tr></thead><tbody>'+
+      filas.map(([id,p])=>'<tr><td><b>'+aqLimpiarTextoHist(D.empleados.find(e=>Number(e.id)===id)?.nombre||'Empleado #'+id)+'</b></td><td>'+celda(p.comision,p.fechasCom)+'</td><td>'+celda(p.incentivo,p.fechasInc)+'</td><td><b>'+fmt(p.comision+p.incentivo)+'</b></td></tr>').join('')+
+      '<tr style="background:var(--azulc,#e3f2fd);font-weight:700"><td>Total</td><td>'+fmt(totalCom)+'</td><td>'+fmt(totalInc)+'</td><td>'+fmt(totalCom+totalInc)+'</td></tr></tbody></table></div>'+
+      '<p style="font-size:10px;color:var(--gris);margin-top:7px">Importes desembolsados según fecha de pago; no incluyen compensaciones ni se suman al sueldo base.</p>';
+  }catch(error){
+    if(seq!==aqCalPagosExtrasSec)return;
+    console.error('Calendario: no se pudieron verificar pagos adicionales',error);
+    el.innerHTML=titulo+'<p class="tmuted" style="font-size:11px">No se pudo consultar el historial. Actualiza el sistema e inténtalo de nuevo.</p>';
+  }
+}
+
 function renderCalPagos(){
   const tituloEl=document.getElementById('cal-pagos-titulo');
   const bodyEl=document.getElementById('cal-pagos-body');
@@ -15594,6 +15672,7 @@ function renderCalPagos(){
   const anio=d.getFullYear();
   const mes=d.getMonth();
   tituloEl.textContent=d.toLocaleString('es-GT',{month:'long',year:'numeric'});
+  void aqRenderCalPagosAdicionales(anio+'-'+String(mes+1).padStart(2,'0'));
   // Obtener primeros 4 sábados del mes
   const sabs=getSabadosMes(anio,mes);
   const mesFinGlobal=new Date(anio,mes+1,0).toISOString().slice(0,10);

@@ -14853,8 +14853,7 @@ async function renderComisionesRRHH(){
   const comBase=v=>clientesExcluidos.has(Number(v.cliente_id))?0:aqBaseComisionNormal(v,incExcluidos);
 
   // Traer comisiones ya pagadas de ese mes
-  const{data:pagadas}=await sb.from('pagos_comisiones').select('*').like('periodo',mes+'%');
-  const comPagadas=pagadas||[];
+  // El saldo definitivo se obtiene del servidor, incluyendo pagos y compensaciones del mes.
   // Config comisiones
   const comCfg=D.comisiones.filter(c=>c.activo);
   if(!comCfg.length){el.innerHTML='<p class="tmuted">Sin comisiones configuradas</p>';return;}
@@ -14874,15 +14873,24 @@ async function renderComisionesRRHH(){
     if(emp?.fecha_ingreso)ventasEmp=ventasEmp.filter(v=>v.fecha>=emp.fecha_ingreso);
     const tvEmp=ventasEmp.reduce((s,v)=>s+comBase(v),0);
     const comTotal=parseFloat((tvEmp*(c.porcentaje/100)).toFixed(2));
-    const pagado=comPagadas.filter(p=>p.empleado_id===c.empleado_id).reduce((s,p)=>s+parseFloat(p.monto||0),0);
-    const pendiente=Math.max(0,comTotal-pagado);
-    return{emp,empId:c.empleado_id,pct:c.porcentaje,tipo:c.tipo_comision||'general',tvEmp,comTotal,pagado,pendiente,sinUsr:!usr,compartido};
+    return{emp,empId:c.empleado_id,pct:c.porcentaje,tipo:c.tipo_comision||'general',tvEmp,comTotal,pagado:null,pendiente:null,sinUsr:!usr,compartido};
   });
-  const totalPend=rows.reduce((s,r)=>s+r.pendiente,0);
+  await Promise.all(rows.map(async r=>{
+    try{
+      const {data,error}=await sb.rpc('aq_previa_pago_comision_normal_v1',{...aqIncAuth(),p_empleado:Number(r.empId),p_mes:mes});
+      if(error)throw error;
+      if(!data||data.pendiente==null||!Number.isFinite(Number(data.pendiente)))throw new Error('Saldo no disponible');
+      r.comTotal=Number(data.generado||0);
+      r.pagado=Number(data.pagado||0);
+      r.pendiente=Math.max(0,Number(data.pendiente));
+    }catch(error){console.warn('No se verificó el saldo',error);}
+  }));
+  if((document.getElementById('com-rrhh-mes')?.value||hoy().slice(0,7))!==mes)return;
+  const totalPend=rows.some(r=>r.pendiente===null)?null:rows.reduce((s,r)=>s+r.pendiente,0);
   el.innerHTML=`
     <div style="background:#fff8e1;border-radius:8px;padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center">
       <div style="font-size:12px;color:#795548">Total comisiones pendientes</div>
-      <div style="font-size:18px;font-weight:900;color:#e65100">${fQ(totalPend)}</div>
+      <div style="font-size:18px;font-weight:900;color:#e65100">${totalPend===null?"Sin verificar":fQ(totalPend)}</div>
     </div>
     <div class="tbl-wrap" style="overflow-x:auto;-webkit-overflow-scrolling:touch">
     <table>
@@ -14893,9 +14901,9 @@ async function renderComisionesRRHH(){
           <td><span class="badge bv">${r.pct}%</span></td>
           <td style="font-size:12px">${fQ(r.tvEmp)}</td>
           <td style="font-weight:700">${fQ(r.comTotal)}</td>
-          <td style="color:#2e7d32">${fQ(r.pagado)}</td>
-          <td><b style="color:${r.pendiente>0?'#e65100':'#2e7d32'}">${fQ(r.pendiente)}</b></td>
-          <td>${r.pendiente>0?`<button class="btn bs bsm" onclick="pagarComisionRRHH(${r.empId},'${r.emp?.nombre||''}',${r.pendiente},'${mes}')">💳 Pagar</button>`:'✅'}</td>
+          <td style="color:#2e7d32">${r.pagado===null?"—":fQ(r.pagado)}</td>
+          <td><b style="color:${r.pendiente>0?'#e65100':'#2e7d32'}">${r.pendiente===null?"—":fQ(r.pendiente)}</b></td>
+          <td>${r.pendiente===null?'<button class="btn bsm" disabled>Sin verificar</button>':r.pendiente>0?`<button class="btn bs bsm" onclick="pagarComisionRRHH(${r.empId},'${r.emp?.nombre||''}',${r.pendiente},'${mes}')">💳 Pagar</button>`:r.comTotal>0||r.pagado>0?'<button class="btn bsm" disabled style="background:#e8f5e9;color:#2e7d32;opacity:1;cursor:default">✅ Pagado</button>':'—'}</td>
         </tr>`).join('')}
       </tbody>
     </table></div>`;
@@ -15722,7 +15730,9 @@ function fillComSel(){const opts=D.empleados.map(e=>`<option value="${e.id}">${e
 async function saveComision(){const eid=parseInt(document.getElementById('come').value);const pct=parseFloat(document.getElementById('comp').value)||0;const tipo=document.getElementById('com-tipo')?.value||'general';const compartirRaw=document.getElementById('com-compartir')?.value;const compartirId=compartirRaw?parseInt(compartirRaw):null;const ex=D.comisiones.find(c=>c.empleado_id===eid&&c.activo);const obj={porcentaje:pct,tipo_comision:tipo,compartir_empleado_id:compartirId};let res;if(ex)res=await sb.from('comisiones').update(obj).eq('id',ex.id);else res=await sb.from('comisiones').insert({empleado_id:eid,...obj,activo:true});if(res.error){console.error('Error guardando comisión:',res.error);showNotif('❌ Error: '+res.error.message,'#c62828');return;}await loadAll();renderComisiones();showNotif('Comisión guardada');}
 function renderComisiones(){const el=document.getElementById('com-lista');if(!el)return;el.innerHTML=D.comisiones.filter(c=>c.activo).map(c=>{const compartido=c.compartir_empleado_id?D.empleados.find(e=>e.id===c.compartir_empleado_id):null;return`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid #eee;font-size:12px"><div><b>${c.empleados?.nombre||'—'}</b><br><span style="font-size:10px;color:var(--gris)">${c.tipo_comision==='clientes'?'👤 Solo clientes asignados':'🌐 General'}</span>${compartido?`<br><span style="font-size:10px;color:#1565c0">➕ También cuenta lo de ${compartido.nombre}</span>`:''}</div><span><span class="badge bv">${c.porcentaje}%</span> <button class="btn bd bsm" style="margin-left:5px" onclick="delCom(${c.id})">🗑</button></span></div>`;}).join('')||'<p class="tmuted">Sin comisiones</p>';}
 async function delCom(id){await sb.from('comisiones').delete().eq('id',id);await loadAll();renderComisiones();}
+let aqComCalcSecuencia=0;
 async function calcComisiones(){
+  const secuencia=++aqComCalcSecuencia;
   const desde=document.getElementById('cod').value||'';
   const hasta=document.getElementById('coh').value||'';
   const el=document.getElementById('com-calculo');if(!el)return;
@@ -15732,7 +15742,9 @@ async function calcComisiones(){
   // Traer ventas con usuario_id en el período
   let q=sb.from('ventas').select('id,total,fecha,usuario_id,cliente_id,desc_gral,venta_items(id,precio,descuento,cant)').neq('estado','Cancelada');
   if(desde)q=q.gte('fecha',desde);if(hasta)q=q.lte('fecha',hasta);
-  const{data:ventas}=await q;
+  const{data:ventas,error:ventasError}=await q;
+  if(secuencia!==aqComCalcSecuencia)return;
+  if(ventasError){el.textContent='No se pudieron consultar las ventas. Intenta de nuevo.';return;}
   const todasVentas=ventas||[];
   let incExcluidos, clientesExcluidos;
   try {
@@ -15787,6 +15799,26 @@ async function calcComisiones(){
       `<tr><td colspan="3" style="font-size:10px;color:var(--gris);text-align:center;padding:4px">Sin ventas en este período</td></tr>`;
     return{nombre:emp?.nombre||'—',empId:c.empleado_id,pct:c.porcentaje,tvEmp,comTotal,detalle,sinUsuario:!usr};
   });
+  // Los pagos mensuales se consultan al servidor; nunca se habilita Pagar por el bruto.
+  const mes=desde.slice(0,7);
+  const ultimo=desde && /^\d{4}-\d{2}-01$/.test(desde)
+    ? mes+'-'+String(new Date(Number(mes.slice(0,4)),Number(mes.slice(5)),0).getDate()).padStart(2,'0') : '';
+  const mesLiquidable=!!ultimo && (hasta===ultimo || (mes===hoy().slice(0,7)&&hasta===hoy()));
+  if(mesLiquidable){
+    await Promise.all(rows.map(async r=>{
+      try{
+        const {data,error}=await sb.rpc('aq_previa_pago_comision_normal_v1',{...aqIncAuth(),p_empleado:Number(r.empId),p_mes:mes});
+        if(error)throw error;
+        if(!data||data.pendiente==null||!Number.isFinite(Number(data.pendiente)))throw new Error('Saldo no disponible');
+        r.saldo={pendiente:Math.max(0,Number(data.pendiente)),pagado:Number(data.pagado||0)};
+        r.comTotal=Number(data.generado||0);
+      }catch(error){
+        console.warn('No se pudo verificar el saldo de comisión',error);
+        r.saldo=null;
+      }
+    }));
+  }
+  if(secuencia!==aqComCalcSecuencia)return;
   const totalComisiones=rows.reduce((s,r)=>s+r.comTotal,0);
   el.innerHTML=`
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
@@ -15806,15 +15838,15 @@ async function calcComisiones(){
               <td><b>${r.nombre}</b>${r.sinUsuario?'<br><span style="font-size:9px;color:#e65100">⚠️ Sin usuario vinculado</span>':''}</td>
               <td><span class="badge bv">${r.pct}%</span></td>
               <td style="font-size:12px">${fQ(r.tvEmp)}</td>
-              <td><b style="color:var(--verde);font-size:13px">${fQ(r.comTotal)}</b></td>
-              <td>${r.comTotal>0?`<button class="btn bs bsm" onclick="pagarComision('${r.empId}','${r.nombre}',${r.comTotal},'${desde||hoy()}'+'_'+'${hasta||hoy()}')">💳 Pagar</button>`:'—'}</td>
+              <td><b style="color:var(--verde);font-size:13px">${fQ(r.comTotal)}</b>${r.saldo?`<br><small style="font-size:10px;color:var(--gris)">Aplicado: ${fQ(r.saldo.pagado)}</small><br><small style="font-size:10px;color:${r.saldo.pendiente>0?'#e65100':'#2e7d32'}">Pendiente: ${fQ(r.saldo.pendiente)}</small>`:''}</td>
+              <td>${!mesLiquidable?'<span class="tmuted" style="font-size:10px">Solo por mes</span>':!r.saldo?'<button class="btn bsm" disabled title="No se pudo verificar el saldo">Sin verificar</button>':r.saldo.pendiente>0?`<button class="btn bs bsm" onclick="pagarComision('${r.empId}','${r.nombre}',${r.saldo.pendiente},'${desde}'+'_'+'${hasta}')">💳 Pagar</button>`:r.comTotal>0||r.saldo.pagado>0?'<button class="btn bsm" disabled style="background:#e8f5e9;color:#2e7d32;opacity:1;cursor:default">✅ Pagado</button>':'—'}</td>
             </tr>
             ${r.detalle}
           `).join('')}
         </tbody>
       </table>
     </div>
-    <p style="font-size:10px;color:var(--gris);margin-top:8px">* Solo se contabilizan ventas registradas con el usuario vinculado al empleado.</p>
+    <p style="font-size:10px;color:var(--gris);margin-top:8px">* Se contabilizan ventas de los usuarios vinculados. Los pagos se registran por mes; el saldo verificado ya incluye pagos y descuentos aplicados.</p>
   `;
 }
 
@@ -15843,6 +15875,8 @@ function pagarComision(empId, nombre, monto, periodo){
 
 async function renderHistorialComisiones(){
   const el=document.getElementById('com-historial-pagos');if(!el)return;
+  // También refrescar el cálculo visible después de registrar un pago o cargar el historial.
+  if(document.getElementById('com-calculo')?.querySelector('table'))void calcComisiones();
   el.innerHTML='<p class="tmuted" style="text-align:center">⏳ Cargando...</p>';
   let pagos=null;
   try{const r=await sb.from('pagos_comisiones').select('*').order('id',{ascending:false}).limit(50);pagos=r.data;}catch(e){pagos=null;}
@@ -22667,6 +22701,7 @@ async function aqReporteIncentivos(){
  for(let i=0;i<ids.length;i+=100){
   const idsPart=ids.slice(i,i+100);
   const [sv,sc]=await Promise.all([sb.from('ventas').select('id,estado').in('id',idsPart),sb.from('creditos').select('venta_id,monto,pagado').in('venta_id',idsPart)]);
+  if(sv.error||sc.error){el.textContent='No se pudo verificar el saldo de incentivos. Actualiza e intenta de nuevo.';return;}
   (sv.data||[]).forEach(v=>{ventas[v.id]=v});
   (sc.data||[]).forEach(c=>{if(!creditos[c.venta_id])creditos[c.venta_id]=[];creditos[c.venta_id].push(c);});
  }
@@ -22683,7 +22718,7 @@ async function aqReporteIncentivos(){
   d.movs.push(m);
  });
  const rows=Object.entries(agrupados).filter(([,d])=>d.cant>0);
- el.innerHTML='<div class="tbl-wrap"><table><thead><tr><th>Empleado</th><th>Garrafones</th><th>Clientes</th><th>Ganado</th><th>Pagado</th><th>Pendiente</th><th>Acción</th></tr></thead><tbody>'+rows.map(([id,d])=>`<tr><td>${aqIncHtml(aqIncNombreEmp(id))}</td><td>${d.cant}</td><td>${d.clientes.size}</td><td>${aqIncFmt(d.monto)}</td><td>${aqIncFmt(d.pagado)}</td><td><b>${aqIncFmt(d.pendiente)}</b></td><td>${d.pendiente>0?`<button class="btn bs bsm" onclick="aqPagarIncentivo(${id})">Liquidar</button>`:'✅'}</td></tr>`).join('')+'</tbody></table></div>'+
+ el.innerHTML='<div class="tbl-wrap"><table><thead><tr><th>Empleado</th><th>Garrafones</th><th>Clientes</th><th>Ganado</th><th>Pagado</th><th>Pendiente</th><th>Acción</th></tr></thead><tbody>'+rows.map(([id,d])=>`<tr><td>${aqIncHtml(aqIncNombreEmp(id))}</td><td>${d.cant}</td><td>${d.clientes.size}</td><td>${aqIncFmt(d.monto)}</td><td>${aqIncFmt(d.pagado)}</td><td><b>${aqIncFmt(d.pendiente)}</b></td><td>${d.pendiente>0?`<button class="btn bs bsm" onclick="aqPagarIncentivo(${id})">Liquidar</button>`:'<button class="btn bsm" disabled style="background:#e8f5e9;color:#2e7d32;opacity:1;cursor:default">✅ Pagado</button>'}</td></tr>`).join('')+'</tbody></table></div>'+
  rows.map(([id,d])=>`<details style="margin-top:7px"><summary>Detalle: ${aqIncHtml(aqIncNombreEmp(id))} (${d.movs.length} movimientos)</summary><div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Precio venta</th><th>Garrafones</th><th>Incentivo</th><th>Estado</th></tr></thead><tbody>${d.movs.map(m=>`<tr><td>${m.fecha}</td><td>${aqIncHtml(aqIncNombreCli(m.cliente_id))}</td><td>${aqIncFmt(m.precio_venta)}</td><td>${m.cantidad}</td><td>${aqIncFmt(m.importe_empleado)}</td><td>${m.pago_id?'Pagado':'Pendiente'}</td></tr>`).join('')}</tbody></table></div></details>`).join('')+
  '<p class="tmuted">Las ventas de crédito aún sin cobrar y las anuladas no están disponibles para liquidación. Los importes se guardan al momento de vender, no cambian si termina el incentivo.</p>';
 }
